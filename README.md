@@ -143,3 +143,7 @@ python scripts/validate.py target/graph-fixtures.json
 - [Benchmarking](docs/benchmarking.md) describes workloads, sampling and result export.
 - [Validation report](docs/validation.md) covers numerical checks and the benchmark environment.
 - [Benchmark table](docs/results.md) includes the 43 historical eager workloads, confidence intervals and logical storage sizes.
+
+## License
+
+Copyright 2026 dns-king. NOVA is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.

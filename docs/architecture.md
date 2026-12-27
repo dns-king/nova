@@ -1,0 +1,19 @@
+# Architecture
+
+## Dependency boundary
+
+`nova-core` owns Tensor, Error and Result. It has no backend or interpreter dependency. `nova-reference` re-exports these types, exposes free functions under ops and wraps each function with a method on ReferenceInterpreter. The unit struct has no configuration, mutable state or operation queue. A call validates its inputs and immediately returns a fresh Tensor or an Error. Chaining calls with Rust's question-mark operator stops on the first structural failure.
+
+## Storage contract
+
+A tensor owns three private vectors for FP32 data, extents and element strides. Rank is the number of extents. The product of an empty shape is one. Each axis must be positive. Reverse traversal records the running product before multiplying by the next extent with checked arithmetic. Layout::array checks that the resulting FP32 buffer fits Rust's allocation limits. Constructors adopt existing storage only on an exact length match or reserve the output fallibly before filling it.
+
+For shape [2, 3, 4], strides are [12, 4, 1]. The coordinate [1, 0, 3] maps to element 15. All coordinates are checked before the dot product. Its largest possible value is the validated element count minus one. Reshape consumes the tensor, replaces metadata and keeps the data buffer. into_data transfers that buffer to the caller. A mutable data slice allows filling outputs without exposing a way to resize storage.
+
+Errors distinguish invalid extents, rank, axis, coordinate count and bounds, parameter shapes, broadcast incompatibility, matrix inner dimensions, reshape size, data length, epsilon, overflow and reservation failure. Small metadata vectors use ordinary allocation. Successful reservation cannot guarantee physical memory availability under OS overcommit. There is no global memory pool or fixed machine-specific allocation cap.
+
+## Execution and extension
+
+Broadcasting creates one step pair per output axis, ordered from innermost to outermost. Missing and singleton axes have step zero. Flat output coordinates select each operand directly. Softmax traverses strided slices and recomputes exponentials to avoid a separate workspace. Layer normalization visits contiguous rows. Matrix multiplication uses three scalar loops.
+
+The same deterministic block in examples/support drives the example, validation, tests and benchmarks. It lives outside the library to keep workload dimensions and generation policy separate from operator semantics.

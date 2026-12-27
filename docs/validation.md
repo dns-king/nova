@@ -1,0 +1,52 @@
+# CPU reference validation and benchmark environment
+
+## Verification
+
+The [README commands](../README.md) passed formatting, all-target workspace checking, debug and release tests, Clippy with warnings denied, release build, rustdoc without dependencies, the release example and benchmark compilation. The locked offline test run also passed.
+
+| Suite | Debug | Release | Locked offline debug |
+|---|---:|---:|---:|
+| [Storage](../crates/nova-core/tests/storage.rs) | 4/4 | 4/4 | 4/4 |
+| [Numerics](../crates/nova-reference/tests/numerics.rs) | 10/10 | 10/10 | 10/10 |
+
+Tests cover scalar and higher-rank construction, byte and product overflow, checked indexing, reshape storage reuse, broadcast expansion, identity properties across 25 matrix shapes, fixed accumulation order, activations, non-finite propagation, strided softmax, population normalization, invalid inputs and repeatable block execution.
+
+The release example used [32,384] input and output, width 1536 and 1,182,336 parameters. The weighted checksum Σ (i+1)yᵢ in FP64 was −5440.254943517 with zero non-finite outputs. Its final single forward call took 62.1862 ms. Use repeated measurements below for latency estimates.
+
+## Independent validation
+
+[Fixture export](../crates/nova-reference/examples/fixtures.rs) generated 27 finite JSON cases (20,191 bytes) under target. [Python validation](../scripts/validate.py) reloaded identical FP32 arrays, including the [3,4] block with intermediate width 7. NumPy 2.4.4 and PyTorch 2.11.0+cpu each passed all cases at atol 1e−5 and rtol 1e−4. Non-finite semantics are tested in Rust separately.
+
+| Operation | Cases per library | NumPy max abs | NumPy max rel | PyTorch max abs | PyTorch max rel |
+|---|---:|---:|---:|---:|---:|
+| Add | 4 | 0 | 0 | 0 | 0 |
+| Multiply | 4 | 0 | 0 | 0 | 0 |
+| Matmul | 3 | 2.3841858e−7 | 1.3288978e−5 | 2.3841858e−7 | 1.3288978e−5 |
+| ReLU | 3 | 0 | 0 | 0 | 0 |
+| GELU | 3 | 9.1787031e−17 | 0.018789638 | 2.3841858e−7 | ∞ |
+| Softmax | 6 | 0 | 0 | 5.9604645e−8 | 2.5044101e−7 |
+| Layer normalization | 3 | 0 | 0 | 2.3841858e−7 | 2.3155381e−7 |
+| Feed-forward | 1 | 8.9406967e−8 | 1.740604e−6 | 1.1920929e−7 | 9.8382233e−7 |
+
+At x = −8 PyTorch returned zero while NOVA returned −4.9767683e−15 via erfc. This yields infinite relative error against zero and passes the absolute tolerance. Maxima in each column can occur at different elements.
+
+## Benchmark environment
+
+Windows 11 Home 10.0.26300, Intel Core i5-12450H (8 cores, 12 logical processors), x86_64-pc-windows-msvc, rustc 1.100.0 (0ef1bc386), LLVM 23.1.5, Cargo 1.100.0 (3acc79c0c). The optimized bench profile used default flags with no RUSTFLAGS, encoded Rust flags or profile environment overrides. One application thread, default Windows scheduling. No Git revision was available for this run.
+
+After a first sweep overlapping development checks, the final offline run followed compilation and validation. All 9 smoke workloads and all 43 full workloads completed. The smoke FFN/1 console estimate was 3.1231 ms. The [protocol](benchmarking.md) defines seed 42, workload shapes, sampling, timing boundaries and reproduction. Criterion extended collection beyond the nominal target for slow cases. All full rows had 20 samples.
+
+| Sequence | Mean ms | Median ms | Mean 95% CI ms |
+|---:|---:|---:|---:|
+| 1 | 2.885 | 2.792 | 2.726–3.100 |
+| 8 | 22.369 | 22.297 | 21.867–22.881 |
+| 32 | 109.957 | 105.785 | 100.656–119.551 |
+| 128 | 341.369 | 341.558 | 331.816–350.440 |
+
+The [full table](results.md) includes logical bytes, throughput and both transformer projections. At sequence 32, the first projection averaged 42.316 ms (0.8921 effective GFLOP/s) and the second 41.727 ms (0.9047 effective GFLOP/s). Independent operator timings need not sum to end-to-end latency.
+
+For sequence 32, parameters and input require 4,778,496 logical bytes, final output 49,152 bytes, and six intermediate outputs total 737,280 bytes across the call. These are calculated storage volumes. Peak memory, hardware counters, thermal conditions, affinity history and bandwidth were not measured.
+
+## Limitations
+
+The reference covers owned FP32 data, positive dimensions, matrix-only matmul and last-axis layer normalization. Cross-platform bitwise equivalence is unverified. Independent checks use small fixtures, and timing variability limits conclusions from a single laptop sweep. No speedup is claimed.

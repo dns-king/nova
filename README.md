@@ -67,6 +67,42 @@ return %1
 
 Plans support named inputs, constants, shared values and ordered distinct outputs. Shapes are static. Compilation produces an interpreted schedule with [tensor lifetime analysis](docs/liveness.md). The executor releases each temporary after its last consumer and retains requested results through return.
 
+## Optimize a graph
+
+The optional nova-opt crate folds bounded constant expressions, shares repeated computations, simplifies scalar-one products and nested ReLUs, and removes dead definitions. The [strict FP32 rules](docs/numerical-semantics.md) preserve signed zeros and NaN classification. Ordinary compilation stays unchanged.
+
+~~~rust
+use nova_ir::Graph;
+use nova_opt::{OptimizationConfig, Optimizer};
+use nova_reference::Tensor;
+use nova_runtime::GraphExecutor;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut g = Graph::new();
+    let x = g.input("x", &[2])?;
+    let a = g.relu(x)?;
+    let y = g.relu(a)?;
+    let config = OptimizationConfig::default();
+    let result = Optimizer::new(config).optimize(&g, &[y])?;
+    let plan = result.plan();
+    let data = Tensor::from_vec(&[2], vec![-1.0, 2.0])?;
+    let out = GraphExecutor::new().run(plan, [("x", &data)])?;
+    assert_eq!(out[0].data(), &[0.0, 2.0]);
+    assert_eq!(result.report().counts.simplified, 1);
+    Ok(())
+}
+~~~
+
+Use [pass switches and budgets](docs/optimization.md) to control compile cost. Use [execution plan selection](docs/plan-selection.md) for expected reuse, persistent constant limits and sharing across distinct requested outputs. Compilation can cost more than any execution savings, especially on graphs without redundancy. See [paired measurements and reproduction](docs/optimization-benchmarks.md).
+
+~~~powershell
+cargo run --offline --release -p nova-opt --example optimize_graph
+$env:NOVA_BENCH = 'smoke'
+$env:CRITERION_HOME = Join-Path $PWD 'target/optimizer-smoke'
+cargo bench --offline -p nova-opt --bench optimization
+Remove-Item Env:CRITERION_HOME
+~~~
+
 ## Verify and measure
 
 ~~~powershell

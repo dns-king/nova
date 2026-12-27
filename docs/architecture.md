@@ -21,3 +21,7 @@ The same deterministic block in examples/support drives the example, validation,
 ## Symbolic execution
 
 nova-ir depends only on nova-core. It shares shape checks with nova-reference while keeping [symbolic definitions](ir.md) independent of kernels. nova-runtime depends on all three crates. Its [executor](graph-execution.md) dispatches each reachable kernel through ReferenceInterpreter. The graph examples and benchmarks import the existing deterministic block as development support.
+
+## Explicit compilation passes
+
+nova-opt uses nova-ir for checked graph rebuilding and nova-core and nova-reference for tensor storage and compile-time execution. It depends on nova-runtime only in development targets. The runtime accepts an ordinary validated execution plan and has no optimizer dependency. See [graph optimization](optimization.md) for ownership, budget and convergence rules.

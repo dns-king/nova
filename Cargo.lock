@@ -212,6 +212,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-opt"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "nova-core",
+ "nova-ir",
+ "nova-reference",
+ "nova-runtime",
+ "serde_json",
+ "stats_alloc",
+]
+
+[[package]]
 name = "nova-reference"
 version = "0.1.0"
 dependencies = [

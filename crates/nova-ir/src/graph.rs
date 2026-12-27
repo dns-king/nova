@@ -33,11 +33,12 @@ impl fmt::Debug for NodeId {
 }
 
 /// Typed operation and its static attributes.
+#[derive(Clone)]
 pub enum Operation {
     /// Externally supplied named tensor.
     Input(String),
     /// Immutable graph-owned payload.
-    Constant(Tensor),
+    Constant(Arc<Tensor>),
     /// Broadcast sum.
     Add,
     /// Broadcast product.
@@ -194,6 +195,11 @@ impl Graph {
             )
         })
     }
+    /// Replay a definition with local operands, checking names, arity and shapes.
+    /// Immutable constant storage is shared with the source.
+    pub fn replay(&mut self, node: &Node, inputs: &[NodeId]) -> Result<NodeId> {
+        self.push(node.operation().clone(), inputs, node.shape())
+    }
     fn push(&mut self, op: Operation, inputs: &[NodeId], declared: &[usize]) -> Result<NodeId> {
         let id = NodeId {
             owner: self.owner,
@@ -219,7 +225,7 @@ impl Graph {
     }
     /// Transfer a tensor into an immutable definition.
     pub fn constant(&mut self, t: Tensor) -> Result<NodeId> {
-        self.push(Operation::Constant(t), &[], &[])
+        self.push(Operation::Constant(Arc::new(t)), &[], &[])
     }
     /// Add with trailing-axis broadcasting.
     pub fn add(&mut self, a: NodeId, b: NodeId) -> Result<NodeId> {

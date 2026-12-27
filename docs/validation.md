@@ -58,3 +58,16 @@ The four-crate workspace passed 30 tests in debug, release and locked offline de
 The [release parity test](../crates/nova-runtime/tests/execution.rs) matched every finite FP32 bit, including the sign of zero. NaNs match only other NaNs. The [3,4] block with width 7 and all four [S,384] blocks with width 1536 (S = 1, 8, 32, 128) had maximum absolute error zero. Debug tests use smaller widths for the four sequence lengths. The graph example reproduced the checksum −5440.254943517 with zero non-finite values.
 
 The [graph fixture replay](../crates/nova-runtime/examples/graph_fixtures.rs) reads the eager export, checks bitwise parity and writes separate graph results. Both exports passed all 27 cases against NumPy and CPU PyTorch with the same per-operation maxima shown above. Run the [README commands](../README.md) from the workspace root. The [graph timing experiment](graph-benchmarks.md) uses fresh eager runs.
+
+## Optimized graph equivalence
+
+The [strict comparison suite](numerical-semantics.md) passed 1,000 generated graphs under six configurations in release mode. Both graph optimization and [execution-only plan selection](plan-selection.md) were tested. Across 12,000 comparisons there were zero finite bit mismatches, zero signed-zero mismatches, zero infinity mismatches and zero NaN classification mismatches. Maximum absolute and relative errors on comparable finite and nonzero finite values respectively were both zero. The mixed example matched exactly with weighted checksum 198931.233653627.
+
+For each of 27 eager fixtures, the optimized replay duplicates the final operation, adds scalar-one products and returns two independently owned equivalent results. For the 26 non-FFN fixtures it also constructs a constant-only version. All 80 outputs matched eager execution exactly and passed NumPy 2.4.4 and CPU PyTorch 2.11.0 at the original tolerances. Both external maximum absolute errors were 2.3841858e-7. NumPy GELU reached 0.01879 relative error near zero. PyTorch GELU included a zero reference with nonzero output, giving unbounded relative error within the absolute tolerance. The independent comparisons do not establish exact cross-library equality.
+
+~~~powershell
+cargo test --offline --release -p nova-opt --test differential -- --include-ignored
+cargo run --offline --release -p nova-reference --example fixtures
+cargo run --offline --release -p nova-opt --example optimized_fixtures
+python scripts/validate.py target/optimized-fixtures.json
+~~~

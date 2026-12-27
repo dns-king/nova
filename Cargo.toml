@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nova-core", "crates/nova-reference", "crates/nova-ir", "crates/nova-runtime"]
+members = ["crates/nova-core", "crates/nova-reference", "crates/nova-ir", "crates/nova-runtime", "crates/nova-opt"]
 resolver = "3"
 
 [workspace.package]

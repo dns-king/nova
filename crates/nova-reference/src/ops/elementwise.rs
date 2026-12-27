@@ -1,29 +1,18 @@
-use crate::{Error, Result, Tensor};
-
-// Missing and singleton axes reuse the same element.
-fn axis(t: &Tensor, from_end: usize) -> (usize, usize) {
-    match t.rank().checked_sub(from_end + 1) {
-        Some(i) if t.shape()[i] != 1 => (t.shape()[i], t.strides()[i]),
-        _ => (1, 0),
-    }
-}
+use crate::{Result, Tensor};
+use nova_core::shape;
 
 fn binary(a: &Tensor, b: &Tensor, f: fn(f32, f32) -> f32) -> Result<Tensor> {
-    let rank = a.rank().max(b.rank());
-    let mut shape = vec![1; rank];
-    let mut steps = Vec::with_capacity(rank);
-    for i in 0..rank {
-        let (m, u) = axis(a, i);
-        let (n, v) = axis(b, i);
-        if m != n && m != 1 && n != 1 {
-            return Err(Error::IncompatibleBroadcast(
-                a.shape().to_vec(),
-                b.shape().to_vec(),
-            ));
-        }
-        shape[rank - 1 - i] = m.max(n);
-        steps.push((m.max(n), u, v));
-    }
+    let shape = shape::broadcast(a.shape(), b.shape())?;
+    let stride = |t: &Tensor, i: usize| match t.rank().checked_sub(i + 1) {
+        Some(j) if t.shape()[j] != 1 => t.strides()[j],
+        _ => 0,
+    };
+    let steps: Vec<_> = shape
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, &d)| (d, stride(a, i), stride(b, i)))
+        .collect();
     Tensor::from_fn(&shape, |mut flat| {
         let (mut left, mut right) = (0, 0);
         for &(d, u, v) in &steps {

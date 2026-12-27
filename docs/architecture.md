@@ -17,3 +17,7 @@ Errors distinguish invalid extents, rank, axis, coordinate count and bounds, par
 Broadcasting creates one step pair per output axis, ordered from innermost to outermost. Missing and singleton axes have step zero. Flat output coordinates select each operand directly. Softmax traverses strided slices and recomputes exponentials to avoid a separate workspace. Layer normalization visits contiguous rows. Matrix multiplication uses three scalar loops.
 
 The same deterministic block in examples/support drives the example, validation, tests and benchmarks. It lives outside the library to keep workload dimensions and generation policy separate from operator semantics.
+
+## Symbolic execution
+
+nova-ir depends only on nova-core. It shares shape checks with nova-reference while keeping [symbolic definitions](ir.md) independent of kernels. nova-runtime depends on all three crates. Its [executor](graph-execution.md) dispatches each reachable kernel through ReferenceInterpreter. The graph examples and benchmarks import the existing deterministic block as development support.

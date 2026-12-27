@@ -50,3 +50,11 @@ For sequence 32, parameters and input require 4,778,496 logical bytes, final out
 ## Limitations
 
 The reference covers owned FP32 data, positive dimensions, matrix-only matmul and last-axis layer normalization. Cross-platform bitwise equivalence is unverified. Independent checks use small fixtures, and timing variability limits conclusions from a single laptop sweep. No speedup is claimed.
+
+## Graph equivalence
+
+The four-crate workspace passed 30 tests in debug, release and locked offline debug configurations. The 16 graph-specific tests include malformed internal graphs, transactional insertion, a 10,000-operation chain, exact IR rendering, checked accounting, strict bindings and a diamond dispatch trace. The trace observes a single execution of the common sum.
+
+The [release parity test](../crates/nova-runtime/tests/execution.rs) matched every finite FP32 bit, including the sign of zero. NaNs match only other NaNs. The [3,4] block with width 7 and all four [S,384] blocks with width 1536 (S = 1, 8, 32, 128) had maximum absolute error zero. Debug tests use smaller widths for the four sequence lengths. The graph example reproduced the checksum −5440.254943517 with zero non-finite values.
+
+The [graph fixture replay](../crates/nova-runtime/examples/graph_fixtures.rs) reads the eager export, checks bitwise parity and writes separate graph results. Both exports passed all 27 cases against NumPy and CPU PyTorch with the same per-operation maxima shown above. Run the [README commands](../README.md) from the workspace root. The [graph timing experiment](graph-benchmarks.md) uses fresh eager runs.

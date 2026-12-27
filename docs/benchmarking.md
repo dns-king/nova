@@ -47,3 +47,7 @@ The block computes H1 = GELU(XW1 + b1), Z = H1 W2 + b2, Y = LayerNorm(Z + X). Th
 Output throughput counts final elements per second. Effective matrix GFLOP/s = 2MKN / (mean seconds × 10⁹) uses a conventional arithmetic count. No hardware instructions were counted. Rust may auto-vectorize scalar code. No explicit SIMD, parallel kernels or external matrix libraries are used.
 
 Each FP32 value contributes four logical bytes. Input sizes include both operands or all affine parameters where applicable. The block creates three S×D temporaries (projection, bias sum, GELU) and three S×H temporaries (projection, bias sum, residual). The table sums their payloads even when lifetimes do not overlap. Standalone kernels allocate no extra full tensors. Metadata, allocator overhead, stack and code are excluded. These figures cannot establish peak process memory, memory traffic, bandwidth or cache misses.
+
+## Graph measurements
+
+Use the [graph protocol](graph-benchmarks.md) for fresh paired comparisons. It has separate Criterion directories, collection targets and a dedicated reporting script. The 43-row report above covers the eager harness alone.

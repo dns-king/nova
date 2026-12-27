@@ -16,7 +16,7 @@ fn reserve<T>(n: usize) -> Result<Vec<T>> {
     Ok(v)
 }
 
-fn layout(shape: &[usize]) -> Result<(usize, Vec<usize>)> {
+pub(crate) fn layout(shape: &[usize]) -> Result<(usize, Vec<usize>)> {
     if let Some(i) = shape.iter().position(|&d| d == 0) {
         return Err(Error::InvalidShape(i));
     }

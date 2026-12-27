@@ -1,6 +1,7 @@
 """Compare shared FP32 JSON cases without loading or invoking Rust."""
 import json
 import math
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -92,7 +93,9 @@ def validate(cases, use_torch):
 
 
 if __name__ == "__main__":
-    cases = json.loads(Path("target/fixtures.json").read_bytes())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fixtures", nargs="?", type=Path, default=Path("target/fixtures.json"))
+    cases = json.loads(parser.parse_args().fixtures.read_bytes())
     success = validate(cases, False)
     if torch is not None:
         torch.set_num_threads(1)

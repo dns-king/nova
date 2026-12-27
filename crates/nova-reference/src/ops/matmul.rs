@@ -1,16 +1,9 @@
-use crate::{Error, Result, Tensor};
+use crate::{Result, Tensor};
+use nova_core::shape;
 
 /// Rank-two matrix product with an FP32 sum in increasing k order.
 pub fn matmul(a: &Tensor, b: &Tensor) -> Result<Tensor> {
-    let &[m, k] = a.shape() else {
-        return Err(Error::InvalidRank("left matrix of rank 2", a.rank()));
-    };
-    let &[rows, n] = b.shape() else {
-        return Err(Error::InvalidRank("right matrix of rank 2", b.rank()));
-    };
-    if rows != k {
-        return Err(Error::InvalidMatMul(k, rows));
-    }
+    let [m, k, n] = shape::matmul(a.shape(), b.shape())?;
     let mut out = Tensor::zeros(&[m, n])?;
     for i in 0..m {
         for j in 0..n {

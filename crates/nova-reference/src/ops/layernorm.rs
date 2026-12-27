@@ -1,20 +1,10 @@
-use crate::{Error, Result, Tensor};
+use crate::{Result, Tensor};
+use nova_core::shape;
 
 /// Two-pass FP64 population statistics over the last dimension.
 /// Both affine parameters must be vectors of that width.
 pub fn layer_norm(x: &Tensor, gamma: &Tensor, beta: &Tensor, epsilon: f32) -> Result<Tensor> {
-    let &d = x
-        .shape()
-        .last()
-        .ok_or(Error::InvalidRank("rank at least 1", 0))?;
-    if !epsilon.is_finite() || epsilon <= 0. {
-        return Err(Error::InvalidEpsilon(epsilon));
-    }
-    for (name, t) in [("gamma", gamma), ("beta", beta)] {
-        if t.shape() != [d] {
-            return Err(Error::ShapeMismatch(name, vec![d], t.shape().to_vec()));
-        }
-    }
+    let d = shape::layer_norm(x.shape(), gamma.shape(), beta.shape(), epsilon)?;
     let mut out = Tensor::zeros(x.shape())?;
     for (row, dst) in x
         .data()

@@ -1,6 +1,6 @@
 # NOVA
 
-NOVA investigates how a tensor compiler can run inference efficiently on resource-constrained CPUs. The first research question is how much time and temporary storage eager FP32 execution needs for a transformer feed-forward block.
+NOVA investigates how a tensor compiler can run inference efficiently on resource-constrained CPUs. It compares eager FP32 execution and reusable symbolic plans on the same transformer feed-forward workload.
 
 The Rust reference engine provides owned row-major tensors, checked shape arithmetic, broadcasting and a deterministic eager interpreter. It runs locally on one CPU thread.
 
@@ -37,6 +37,36 @@ fn main() -> Result<()> {
 
 Addition and multiplication support trailing-axis broadcasting. Matmul requires two matrices. ReLU and GELU preserve shape. Softmax accepts any existing axis. Layer normalization uses the last dimension with vector scale and bias. Pass DEFAULT_EPSILON for the standard setting. Scalars use an empty shape. Zero-length dimensions and noncontiguous views are unsupported.
 
+## Build and run a graph
+
+The workspace separates storage and shape checks (nova-core), eager kernels (nova-reference), symbolic definitions and planning (nova-ir), and execution (nova-runtime). The executor uses the same reference kernels as eager calls.
+
+~~~rust
+use nova_ir::Graph;
+use nova_reference::Tensor;
+use nova_runtime::GraphExecutor;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut graph = Graph::new();
+    let x = graph.input("x", &[2])?;
+    let y = graph.relu(x)?;
+    let plan = graph.compile(&[y])?;
+    println!("{plan}");
+    let data = Tensor::from_vec(&[2], vec![-1.0, 2.0])?;
+    let outputs = GraphExecutor::new().run(&plan, [("x", &data)])?;
+    assert_eq!(outputs[0].data(), &[0.0, 2.0]);
+    Ok(())
+}
+~~~
+
+~~~text
+%0 = input "x" : f32[2]
+%1 = relu %0 : f32[2]
+return %1
+~~~
+
+Plans support named inputs, constants, shared values and ordered distinct outputs. Shapes are static. Compilation produces an interpreted schedule with [tensor lifetime analysis](docs/liveness.md). The executor releases each temporary after its last consumer and retains requested results through return.
+
 ## Verify and measure
 
 ~~~powershell
@@ -48,10 +78,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --release
 cargo doc --workspace --no-deps
 cargo bench --workspace --no-run
+cargo run --offline --release -p nova-runtime --example graph_ffn
 $env:NOVA_BENCH = 'smoke'
 cargo bench --offline -p nova-reference --bench baseline
+cargo bench --offline -p nova-runtime --bench graph
 $env:NOVA_BENCH = 'full'
 cargo bench --offline -p nova-reference --bench baseline
+cargo bench --offline -p nova-runtime --bench graph
 ~~~
 
 Set `$env:CARGO_NET_OFFLINE = 'true'` after fetching for a fully offline session. To cross-check with an existing NumPy installation, run the following from the workspace root. The validator also uses CPU PyTorch when installed.
@@ -59,12 +92,18 @@ Set `$env:CARGO_NET_OFFLINE = 'true'` after fetching for a fully offline session
 ~~~powershell
 cargo run --offline --release -p nova-reference --example fixtures
 python scripts/validate.py
+cargo run --offline --release -p nova-runtime --example graph_fixtures
+python scripts/validate.py target/graph-fixtures.json
 ~~~
 
 ## Research notes
 
+- [Compact execution plans](docs/compact-plans.md) explain how sparse output selections affect storage and latency.
+- [Paired execution and memory measurements](docs/reliability.md) cover latency controls, CPU placement and allocation accounting.
+- [Tensor IR](docs/ir.md) and [graph execution](docs/graph-execution.md) describe construction and scheduling.
+- [Graph experiment](docs/graph-benchmarks.md) compares setup and execution costs with [full measurements](docs/graph-results.md).
 - [Architecture](docs/architecture.md) covers ownership, errors and crate boundaries.
 - [Mathematical specification](docs/mathematical-specification.md) defines operation semantics and numerical limits.
 - [Benchmarking](docs/benchmarking.md) describes workloads, sampling and result export.
 - [Validation report](docs/validation.md) covers numerical checks and the benchmark environment.
-- [Benchmark table](docs/results.md) includes all 43 workloads, confidence intervals and logical storage sizes.
+- [Benchmark table](docs/results.md) includes the 43 historical eager workloads, confidence intervals and logical storage sizes.

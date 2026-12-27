@@ -1,0 +1,179 @@
+//! Eager CPU execution of validated tensor programs.
+mod profile;
+use nova_core::Tensor;
+use nova_ir::{ExecutionPlan, LastUse, NodeId, Operation};
+use nova_reference::ReferenceInterpreter;
+use profile::Event;
+pub use profile::Profile;
+use std::{collections::HashMap, fmt};
+
+/// Binding, dispatch and output materialization errors.
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    /// Required binding was omitted.
+    Missing(String),
+    /// Same binding supplied twice.
+    Duplicate(String),
+    /// Name outside the output closure.
+    Unexpected(String),
+    /// Name, required shape, actual shape.
+    Shape(String, Vec<usize>, Vec<usize>),
+    /// Kernel or direct output copy failure.
+    Execution(NodeId, &'static str, nova_core::Error),
+    /// Cumulative profiled bytes exceeded usize.
+    ProfileOverflow,
+    /// Missing value in a validated schedule.
+    Unavailable(NodeId),
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use Error::*;
+        match self {
+            Missing(n) => write!(f, "missing input {n:?}"),
+            Duplicate(n) => write!(f, "duplicate binding {n:?}"),
+            Unexpected(n) => write!(f, "unexpected input {n:?}"),
+            Shape(n, e, a) => write!(f, "input {n:?} requires {e:?}, got {a:?}"),
+            Execution(id, op, e) => write!(f, "{id} {op}: {e}"),
+            ProfileOverflow => f.write_str("cumulative profiled bytes overflowed usize"),
+            Unavailable(id) => write!(f, "missing scheduled value {id}"),
+        }
+    }
+}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Execution(_, _, e) = self {
+            Some(e)
+        } else {
+            None
+        }
+    }
+}
+
+enum Value<'a> {
+    Borrowed(&'a Tensor),
+    Owned(Tensor),
+}
+impl Value<'_> {
+    fn tensor(&self) -> &Tensor {
+        match self {
+            Self::Borrowed(t) => t,
+            Self::Owned(t) => t,
+        }
+    }
+}
+
+/// Stateless single-threaded executor.
+#[derive(Default)]
+pub struct GraphExecutor {
+    engine: ReferenceInterpreter,
+}
+impl GraphExecutor {
+    /// Construct a reference executor.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Validate exactly the required inputs, run the schedule and return owned results.
+    pub fn run<'a>(
+        &self,
+        plan: &ExecutionPlan,
+        bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
+    ) -> Result<Vec<Tensor>, Error> {
+        self.execute(plan, bindings, |_| {})
+    }
+    fn execute<'a>(
+        &self,
+        plan: &ExecutionPlan,
+        bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
+        mut observe: impl FnMut(Event),
+    ) -> Result<Vec<Tensor>, Error> {
+        use Operation::*;
+        let mut names = HashMap::new();
+        let mut slots: Vec<Option<Value>> = (0..plan.slot_count()).map(|_| None).collect();
+        observe(Event::Slots(slots.capacity()));
+        for (slot, n) in plan.nodes().enumerate() {
+            match n.operation() {
+                Input(name) => {
+                    names.insert(name.as_str(), slot);
+                }
+                Constant(t) => slots[slot] = Some(Value::Borrowed(t)),
+                _ => {}
+            }
+        }
+        for (name, t) in bindings {
+            let &slot = names
+                .get(name)
+                .ok_or_else(|| Error::Unexpected(name.into()))?;
+            let slot = &mut slots[slot];
+            if slot.is_some() {
+                return Err(Error::Duplicate(name.into()));
+            }
+            *slot = Some(Value::Borrowed(t));
+        }
+        for (slot, n) in plan.nodes().enumerate() {
+            if let Input(name) = n.operation() {
+                let t = slots[slot]
+                    .as_ref()
+                    .ok_or_else(|| Error::Missing(name.clone()))?
+                    .tensor();
+                if n.shape() != t.shape() {
+                    return Err(Error::Shape(
+                        name.clone(),
+                        n.shape().into(),
+                        t.shape().into(),
+                    ));
+                }
+            }
+        }
+        observe(Event::Bound);
+        let e = &self.engine;
+        for (dest, n, args) in plan.steps() {
+            let arg = |i: usize| {
+                slots[args[i].index()]
+                    .as_ref()
+                    .map(Value::tensor)
+                    .ok_or(Error::Unavailable(n.inputs()[i]))
+            };
+            let result = match n.operation() {
+                Input(_) | Constant(_) => continue,
+                Add => e.add(arg(0)?, arg(1)?),
+                Mul => e.mul(arg(0)?, arg(1)?),
+                MatMul => e.matmul(arg(0)?, arg(1)?),
+                Relu => e.relu(arg(0)?),
+                Gelu => e.gelu(arg(0)?),
+                Softmax(axis) => e.softmax(arg(0)?, *axis),
+                LayerNorm(eps) => e.layer_norm(arg(0)?, arg(1)?, arg(2)?, *eps),
+            }
+            .map_err(|err| Error::Execution(n.id(), n.operation().name(), err))?;
+            observe(Event::Computed(n.id(), size_of_val(result.data())));
+            slots[dest.index()] = Some(Value::Owned(result));
+            // The fresh result coexists with every operand. Taking a slot
+            // clears it, so repeated operands can only be released once.
+            for &source in args {
+                let i = source.index();
+                if plan.last_uses()[i] == LastUse::Consumer(dest)
+                    && let Some(Value::Owned(t)) = slots[i].take()
+                {
+                    let bytes = size_of_val(t.data());
+                    drop(t);
+                    observe(Event::Released(bytes));
+                }
+            }
+        }
+        observe(Event::Outputs);
+        plan.outputs()
+            .iter()
+            .zip(plan.output_slots())
+            .map(
+                |(&id, slot)| match slots[slot.index()].take().ok_or(Error::Unavailable(id))? {
+                    Value::Owned(t) => Ok(t),
+                    Value::Borrowed(t) => Tensor::from_fn(t.shape(), |i| t.data()[i])
+                        .inspect(|t| observe(Event::Copied(size_of_val(t.data()))))
+                        .map_err(|e| Error::Execution(id, "copy", e)),
+                },
+            )
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

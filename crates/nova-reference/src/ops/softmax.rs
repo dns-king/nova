@@ -1,14 +1,9 @@
-use crate::{Error, Result, Tensor};
+use crate::{Result, Tensor};
+use nova_core::shape;
 
 /// Stable axis softmax. Undefined slices (NaN, +inf or all -inf) yield NaNs.
 pub fn softmax(x: &Tensor, axis: usize) -> Result<Tensor> {
-    if x.rank() == 0 {
-        return Err(Error::InvalidRank("rank at least 1", 0));
-    }
-    let &d = x
-        .shape()
-        .get(axis)
-        .ok_or(Error::InvalidAxis(axis, x.rank()))?;
+    let d = shape::softmax(x.shape(), axis)?;
     let step = x.strides()[axis];
     let span = d * step;
     let mut out = Tensor::zeros(x.shape())?;

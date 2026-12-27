@@ -1,11 +1,13 @@
 //! Eager CPU execution of validated tensor programs.
 mod profile;
+mod workspace;
 use nova_core::Tensor;
 use nova_ir::{ExecutionPlan, LastUse, NodeId, Operation};
 use nova_reference::ReferenceInterpreter;
 use profile::Event;
 pub use profile::Profile;
 use std::{collections::HashMap, fmt};
+pub use workspace::Workspace;
 
 /// Binding, dispatch and output materialization errors.
 #[derive(Debug, PartialEq)]
@@ -22,6 +24,14 @@ pub enum Error {
     Execution(NodeId, &'static str, nova_core::Error),
     /// Cumulative profiled bytes exceeded usize.
     ProfileOverflow,
+    /// Workspace belongs to a different immutable memory plan.
+    WorkspaceMismatch,
+    /// Required payload bytes and configured limit.
+    WorkspaceBudget(usize, usize),
+    /// Workspace backing allocation failed.
+    AllocationFailure,
+    /// An internal destination has insufficient storage.
+    WorkspaceTooSmall,
     /// Missing value in a validated schedule.
     Unavailable(NodeId),
 }
@@ -34,6 +44,10 @@ impl fmt::Display for Error {
             Unexpected(n) => write!(f, "unexpected input {n:?}"),
             Shape(n, e, a) => write!(f, "input {n:?} requires {e:?}, got {a:?}"),
             Execution(id, op, e) => write!(f, "{id} {op}: {e}"),
+            WorkspaceMismatch => f.write_str("workspace belongs to a different plan"),
+            WorkspaceBudget(n, max) => write!(f, "workspace needs {n} bytes, limit {max}"),
+            AllocationFailure => f.write_str("workspace allocation failed"),
+            WorkspaceTooSmall => f.write_str("workspace buffer too small"),
             ProfileOverflow => f.write_str("cumulative profiled bytes overflowed usize"),
             Unavailable(id) => write!(f, "missing scheduled value {id}"),
         }

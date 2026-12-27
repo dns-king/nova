@@ -103,6 +103,49 @@ cargo bench --offline -p nova-opt --bench optimization
 Remove-Item Env:CRITERION_HOME
 ~~~
 
+## Reuse intermediate storage
+
+Compile once and bind a [static memory plan](docs/memory-planning.md) to the schedule. Dedicated assigns each intermediate its own buffer. FirstFit and BestFit share buffers across disjoint lifetimes. All three reuse storage across calls.
+
+~~~rust
+use nova_ir::Graph;
+use nova_memory::{MemoryPlan, Strategy};
+use nova_reference::Tensor;
+use nova_runtime::{GraphExecutor, Workspace};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut graph = Graph::new();
+    let x = graph.input("x", &[2])?;
+    let a = graph.relu(x)?;
+    let b = graph.add(a, a)?;
+    let c = graph.mul(b, b)?;
+    let y = graph.add(c, x)?;
+    let plan = graph.compile(&[y])?;
+    let memory = MemoryPlan::new(&plan, Strategy::BestFit)?;
+    let mut workspace = Workspace::new(&memory, 1024)?;
+    let executor = GraphExecutor::new();
+    let run = |ws: &mut Workspace<'_>, input: &Tensor| {
+        executor.run_with_workspace(&memory, ws, [("x", input)])
+    };
+    let first = run(&mut workspace, &Tensor::ones(&[2])?)?;
+    let second = run(&mut workspace, &Tensor::zeros(&[2])?)?;
+    assert_eq!(first[0].data(), &[5.0, 5.0]);
+    assert_eq!(second[0].data(), &[0.0, 0.0]);
+    assert_eq!(memory.statistics().workspace, 16);
+    Ok(())
+}
+~~~
+
+[Workspace execution](docs/workspace-execution.md) preserves the reference arithmetic and independent output ownership. Warming eliminates intermediate FP32 payload allocation. Binding metadata, result vectors and output tensors still allocate. Reserved scratch can increase total live storage. See [measurements and reproduction](docs/memory-benchmarks.md) for latency, allocation controls and limitations.
+
+~~~powershell
+cargo run --offline --release -p nova-runtime --example memory_plan
+$env:NOVA_BENCH = 'smoke'
+$env:CRITERION_HOME = (New-Item -ItemType Directory target/workspace-smoke-local).FullName
+cargo bench --offline --locked -p nova-runtime --bench memory
+Remove-Item Env:CRITERION_HOME
+~~~
+
 ## Verify and measure
 
 ~~~powershell

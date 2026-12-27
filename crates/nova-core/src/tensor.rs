@@ -1,5 +1,4 @@
 use crate::{Error, Result};
-use std::alloc::Layout;
 
 /// Owned FP32 values with contiguous row-major strides in elements.
 #[derive(Debug, PartialEq)]
@@ -17,16 +16,14 @@ fn reserve<T>(n: usize) -> Result<Vec<T>> {
 }
 
 pub(crate) fn layout(shape: &[usize]) -> Result<(usize, Vec<usize>)> {
-    if let Some(i) = shape.iter().position(|&d| d == 0) {
-        return Err(Error::InvalidShape(i));
-    }
+    let elements = crate::shape::numel(shape)?;
     let mut strides = reserve(shape.len())?;
     let mut n = 1usize;
     for &d in shape.iter().rev() {
         strides.push(n);
         n = n.checked_mul(d).ok_or(Error::DimensionOverflow)?;
     }
-    Layout::array::<f32>(n).map_err(|_| Error::DimensionOverflow)?;
+    debug_assert_eq!(elements, n);
     strides.reverse();
     Ok((n, strides))
 }

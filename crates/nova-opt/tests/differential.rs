@@ -1,8 +1,10 @@
 //! Bounded, independently reproducible random DAGs with multiple returns.
 use nova_core::Tensor;
 use nova_ir::Graph;
+use nova_memory::{MemoryPlan, Strategy};
 use nova_opt::{OptimizationConfig as Config, Optimizer};
 use nova_runtime::GraphExecutor;
+use nova_runtime::Workspace;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 struct Generator(u32);
@@ -92,37 +94,63 @@ fn case(seed: u32) -> Test {
                 max_constant_growth: 4096,
             },
         )?;
-        for (q, restore) in [(r.plan(), false), (prepared.plan(), true)] {
-            let result = e.run(q, bindings)?;
-            let result = if restore {
-                prepared.materialize(result)?
-            } else {
-                result
-            };
-            assert_eq!(baseline.len(), result.len());
-            for (i, (a, b)) in baseline.iter().zip(result).enumerate() {
-                assert_eq!(a.shape(), b.shape());
-                for (j, (&x, &y)) in a.data().iter().zip(b.data()).enumerate() {
-                    if x.to_bits() != y.to_bits() && !(x.is_nan() && y.is_nan()) {
-                        let reason = if x.is_nan() || y.is_nan() {
-                            "NaN"
-                        } else if x.is_infinite() || y.is_infinite() {
-                            "infinity"
-                        } else if x == 0. && y == 0. {
-                            "signed zero"
-                        } else {
-                            "finite"
-                        };
-                        let message = format!(
-                            "seed {seed}, shape {dims:?}, {cfg:?}, prepared {restore}, output {i}, element {j}, {reason}: {x} ({:08x}) vs {y} ({:08x})\n{p}\n{q}",
-                            x.to_bits(),
-                            y.to_bits()
-                        );
-                        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../target/opt-failures");
-                        std::fs::create_dir_all(&dir)?;
-                        std::fs::write(dir.join(format!("seed-{seed}.txt")), &message)?;
-                        panic!("{message}");
+        for (q, restore, original) in [
+            (r.plan(), false, false),
+            (prepared.plan(), true, false),
+            (&p, false, true),
+        ] {
+            let standard = cfg.fold && cfg.cse && cfg.simplify && cfg.dce;
+            if original && !standard {
+                continue;
+            }
+            for strategy in [
+                None,
+                Some(Strategy::Dedicated),
+                Some(Strategy::FirstFit),
+                Some(Strategy::BestFit),
+            ] {
+                if (!standard && strategy.is_some()) || (original && strategy.is_none()) {
+                    continue;
+                }
+                let memory = strategy.map(|s| MemoryPlan::new(q, s)).transpose()?;
+                let result = if let Some(m) = &memory {
+                    let mut w = Workspace::new(m, 1 << 20)?;
+                    e.run_with_workspace(m, &mut w, bindings)?
+                } else {
+                    e.run(q, bindings)?
+                };
+                let result = if restore {
+                    prepared.materialize(result)?
+                } else {
+                    result
+                };
+                assert_eq!(baseline.len(), result.len());
+                for (i, (a, b)) in baseline.iter().zip(result).enumerate() {
+                    assert_eq!(a.shape(), b.shape());
+                    for (j, (&x, &y)) in a.data().iter().zip(b.data()).enumerate() {
+                        if x.to_bits() != y.to_bits() && !(x.is_nan() && y.is_nan()) {
+                            let reason = if x.is_nan() || y.is_nan() {
+                                "NaN"
+                            } else if x.is_infinite() || y.is_infinite() {
+                                "infinity"
+                            } else if x == 0. && y == 0. {
+                                "signed zero"
+                            } else {
+                                "finite"
+                            };
+                            let details =
+                                memory.as_ref().map(ToString::to_string).unwrap_or_default();
+                            let message = format!(
+                                "seed {seed}, shape {dims:?}, {cfg:?}, prepared {restore}, {strategy:?}, output {i}, element {j}, {reason}: {x} ({:08x}) vs {y} ({:08x})\n{p}\n{q}\n{details}",
+                                x.to_bits(),
+                                y.to_bits()
+                            );
+                            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                .join("../../target/opt-failures");
+                            std::fs::create_dir_all(&dir)?;
+                            std::fs::write(dir.join(format!("seed-{seed}.txt")), &message)?;
+                            panic!("{message}");
+                        }
                     }
                 }
             }

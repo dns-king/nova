@@ -71,3 +71,19 @@ cargo run --offline --release -p nova-reference --example fixtures
 cargo run --offline --release -p nova-opt --example optimized_fixtures
 python scripts/validate.py target/optimized-fixtures.json
 ~~~
+
+## Workspace equivalence
+
+The pre-refactor release fixture export and the new allocating export were byte-identical. All three workspace strategies matched all 27 eager cases. The exported best-fit results also passed NumPy and CPU PyTorch at unchanged tolerances. The FFN 32 weighted checksum was -5440.254943517 with zero maximum absolute error against allocating execution.
+
+Each seed in the 1,000-graph differential sweep now also compares three workspace assignments for each of the original schedule, full strict optimizer schedule and execution-only selected schedule. All 9,000 additional comparisons passed separately in debug and release. They use the same bitwise and NaN-class contract, including output count and shape. Prepared outputs are materialized before comparison. Tests exercise early and late outputs, repeated operands, cross-plan misuse, undersized budgets, nonfinite inputs, retained outputs, stable allocation addresses and capacities, poisoned buffers and recovery from binding and injected destination shape errors.
+
+~~~powershell
+cargo run --offline --release -p nova-reference --example fixtures
+cargo run --offline --release -p nova-runtime --example workspace_fixtures
+python scripts/validate.py target/workspace-fixtures.json
+cargo test --offline --release -p nova-opt --test differential -- --include-ignored
+cargo test --offline -p nova-memory -- --nocapture
+~~~
+
+The [memory experiments](memory-benchmarks.md) report structural and allocator checks separately.

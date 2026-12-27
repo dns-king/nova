@@ -3,7 +3,16 @@ use crate::{Error, Result};
 
 /// Return the element count after checking positive extents and FP32 layout.
 pub fn numel(shape: &[usize]) -> Result<usize> {
-    crate::tensor::layout(shape).map(|(n, _)| n)
+    if let Some(i) = shape.iter().position(|&d| d == 0) {
+        return Err(Error::InvalidShape(i));
+    }
+    let n = shape
+        .iter()
+        .copied()
+        .try_fold(1usize, usize::checked_mul)
+        .ok_or(Error::DimensionOverflow)?;
+    std::alloc::Layout::array::<f32>(n).map_err(|_| Error::DimensionOverflow)?;
+    Ok(n)
 }
 
 /// Resolve trailing dimensions of validated operand shapes.

@@ -182,23 +182,31 @@ mod tests {
         use nova_kernels::{Kernel, Order, Tile};
         let mut g = Graph::new();
         let x = g.input("x", &[2, 3])?;
-        let a = g.input("a", &[3, 7])?;
-        let b = g.input("b", &[7, 1])?;
+        let a = g.input("a", &[3, 17])?;
+        let b = g.input("b", &[17, 1])?;
         let h = g.matmul(x, a)?;
         let z = g.relu(h)?;
         let q = g.matmul(z, b)?;
         let y = g.relu(q)?;
         let p = g.compile(&[y])?;
         let m = MemoryPlan::new(&p, Strategy::BestFit)?;
-        let mut w = Workspace::new(&m, 112)?;
-        let a = Tensor::ones(&[3, 7])?;
-        let b = Tensor::ones(&[7, 1])?;
+        let mut w = Workspace::new(&m, 272)?;
+        let a = Tensor::ones(&[3, 17])?;
+        let b = Tensor::ones(&[17, 1])?;
         let t = Tile::new(3, 4, 2)?;
+        let before = w.buffers.iter().map(|b| b.as_ptr()).collect::<Vec<_>>();
         for k in [
             Kernel::Reference,
             Kernel::Reordered,
             Kernel::Blocked(t, Order::Mkn),
             Kernel::Blocked(t, Order::Mnk),
+            Kernel::Vector(nova_kernels::Width::Eight),
+            Kernel::Register(nova_kernels::Micro::new(nova_kernels::Width::Eight, 2, 16)?),
+            Kernel::Hierarchical(
+                nova_kernels::Micro::new(nova_kernels::Width::Four, 2, 8)?,
+                Tile::new(2, 16, 2)?,
+                Order::Mkn,
+            ),
         ] {
             for v in [f32::INFINITY, -1., 3.] {
                 let x = Tensor::full(&[2, 3], v)?;
@@ -208,6 +216,7 @@ mod tests {
                 assert_eq!(GraphExecutor::new().run(&p, args)?, actual);
             }
         }
+        assert!(w.buffers.iter().map(|b| b.as_ptr()).eq(before));
         Ok(())
     }
 

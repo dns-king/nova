@@ -106,13 +106,27 @@ fn main() -> Result<()> {
             let warm = count(|| c.planned(&m, &mut w));
             assert_eq!(warm, count(|| c.planned(&m, &mut w)));
             if matrices {
-                use nova_kernels::{Kernel, Order, PackedRhs, Tile};
+                use nova_kernels::{Kernel, Micro, Order, PackedRhs, Tile, Width};
                 let t = Tile::new(64, 128, 16)?;
-                for k in [
+                let mut kernels = vec![
                     Kernel::Reordered,
                     Kernel::Blocked(t, Order::Mkn),
                     Kernel::Blocked(t, Order::Mnk),
+                    Kernel::Vector(Width::Four),
+                    Kernel::Vector(Width::Eight),
+                ];
+                for micro in [
+                    Micro::new(Width::Four, 2, 8)?,
+                    Micro::new(Width::Eight, 2, 16)?,
+                    Micro::new(Width::Eight, 4, 16)?,
                 ] {
+                    kernels.extend([
+                        Kernel::Register(micro),
+                        Kernel::Hierarchical(micro, t, Order::Mkn),
+                        Kernel::Hierarchical(micro, t, Order::Mnk),
+                    ]);
+                }
+                for k in kernels {
                     let e = GraphExecutor::with_kernel(k);
                     assert_eq!(count(|| e.run(&p, c.inputs()).unwrap()), base);
                     for _ in 0..2 {
@@ -136,6 +150,19 @@ fn main() -> Result<()> {
                 });
                 assert_eq!(direct["allocations"], 0);
                 assert_eq!(direct["reallocations"], 0);
+                for width in [nova_kernels::Width::Four, nova_kernels::Width::Eight] {
+                    let micro = nova_kernels::Micro::new(width, 4, 16)?;
+                    assert_eq!(
+                        direct,
+                        count(|| packed
+                            .register_into(
+                                micro,
+                                (&a).into(),
+                                nova_reference::ops::Dest::new(&[32, 1536], &mut dst).unwrap()
+                            )
+                            .unwrap())
+                    );
+                }
             }
             assert!(w.capacities().eq(caps));
             let containers = (control["allocations"].as_u64().unwrap() as usize)

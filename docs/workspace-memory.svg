@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="228" viewBox="0 0 960 228" role="img">
+<title>Workspace memory at length 32</title>
+<rect width="960" height="228" fill="#f7fafc" rx="16"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="30" y="42" fill="#172d42" font-size="25" font-weight="700" text-anchor="start">Workspace memory at length 32</text>
+<rect x="554" y="26" width="17.00" height="17" rx="2" fill="#536b9b"/>
+<text x="579" y="41" fill="#172d42" font-size="17" font-weight="600" text-anchor="start">Allocating</text>
+<rect x="739" y="26" width="17.00" height="17" rx="2" fill="#008378"/>
+<text x="764" y="41" fill="#172d42" font-size="17" font-weight="600" text-anchor="start">Warm workspace</text>
+<text x="30" y="73" fill="#496179" font-size="17" font-weight="400" text-anchor="start">Each metric uses its own scale. Both paths return one owned result.</text>
+<text x="30" y="118" fill="#172d42" font-size="19" font-weight="600" text-anchor="start">Allocation calls</text>
+<rect x="30" y="141" width="179.00" height="17" rx="2" fill="#536b9b"/>
+<text x="297" y="156" fill="#536b9b" font-size="18" font-weight="700" text-anchor="end">31</text>
+<rect x="30" y="177" width="34.65" height="17" rx="2" fill="#008378"/>
+<text x="297" y="192" fill="#008378" font-size="18" font-weight="700" text-anchor="end">6</text>
+<text x="346" y="118" fill="#172d42" font-size="19" font-weight="600" text-anchor="start">Requested bytes</text>
+<rect x="346" y="141" width="179.00" height="17" rx="2" fill="#536b9b"/>
+<text x="613" y="156" fill="#536b9b" font-size="18" font-weight="700" text-anchor="end">788,476</text>
+<rect x="346" y="177" width="11.27" height="17" rx="2" fill="#008378"/>
+<text x="613" y="192" fill="#008378" font-size="18" font-weight="700" text-anchor="end">49,656</text>
+<text x="663" y="118" fill="#172d42" font-size="19" font-weight="600" text-anchor="start">Owned FP32 peak (KiB)</text>
+<rect x="663" y="141" width="159.11" height="17" rx="2" fill="#536b9b"/>
+<text x="930" y="156" fill="#536b9b" font-size="18" font-weight="700" text-anchor="end">384</text>
+<rect x="663" y="177" width="179.00" height="17" rx="2" fill="#008378"/>
+<text x="930" y="192" fill="#008378" font-size="18" font-weight="700" text-anchor="end">432</text>
+<path d="M320 100l0 102" stroke="#d8e2eb"/>
+<path d="M636 100l0 102" stroke="#d8e2eb"/>
+</g>
+</svg>

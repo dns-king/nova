@@ -29,3 +29,7 @@ nova-opt uses nova-ir for checked graph rebuilding and nova-core and nova-refere
 ## Workspace execution
 
 nova-memory depends only on nova-core and nova-ir. It computes [storage assignments](memory-planning.md) from validated schedules without numerical dispatch. nova-runtime pairs those assignments with [exclusive reusable storage](workspace-execution.md). The allocating executor remains independent. Both paths use the same selected MatMul and share all other arithmetic in nova-reference. The optimizer and runtime use each other only for development targets. Neither needs the other as a production dependency.
+
+## Vector execution
+
+nova-kernels uses wide through a private fixed-width lane interface. Kernel::Vector, Register and Hierarchical are explicit stateless choices for allocating and workspace execution. PackedRhs::register_into uses the snapshot's own panel order and widths. The selection does not affect constant folding, IR or memory planning. See [SIMD kernels](simd-kernels.md) for storage and arithmetic rules and [build modes](cpu-features.md) for portability. Code matching Kernel exhaustively must handle the three added variants.

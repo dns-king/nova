@@ -28,7 +28,7 @@ impl Generator {
 
 fn case(seed: u32) -> Test {
     let mut rng = Generator(seed);
-    let n = rng.next() % 4 + 1;
+    let n = rng.next() % 4 + 1 + if seed >= 2000 { 16 } else { 0 };
     let dims = [n, n];
     let mut g = Graph::new();
     let x = g.input("x", &dims)?;
@@ -79,6 +79,19 @@ fn case(seed: u32) -> Test {
         Kernel::Reordered,
         Kernel::Blocked(Tile::new(2, 3, 2)?, Order::Mkn),
         Kernel::Blocked(Tile::new(2, 3, 2)?, Order::Mnk),
+        Kernel::Vector(nova_kernels::Width::Four),
+        Kernel::Vector(nova_kernels::Width::Eight),
+        Kernel::Register(nova_kernels::Micro::new(nova_kernels::Width::Eight, 4, 16)?),
+        Kernel::Hierarchical(
+            nova_kernels::Micro::new(nova_kernels::Width::Four, 2, 8)?,
+            Tile::new(64, 128, 16)?,
+            Order::Mkn,
+        ),
+        Kernel::Hierarchical(
+            nova_kernels::Micro::new(nova_kernels::Width::Eight, 4, 16)?,
+            Tile::new(64, 128, 16)?,
+            Order::Mnk,
+        ),
     ] {
         let e = GraphExecutor::with_kernel(kernel);
         for cfg in [
@@ -177,5 +190,5 @@ fn smoke() -> Test {
 #[test]
 #[ignore = "explicit full differential sweep"]
 fn full() -> Test {
-    (42..1042).try_for_each(case)
+    (42..1042).chain(2000..2064).try_for_each(case)
 }

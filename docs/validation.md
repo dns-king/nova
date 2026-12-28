@@ -101,3 +101,16 @@ cargo run --offline --release -p nova-runtime --example memory_heap -- matrices
 ~~~
 
 See [matrix experiments](matmul-benchmarks.md) for the allocation controls and timing boundaries.
+
+## Vector and microtile checks
+
+The [vector suite](simd-kernels.md) checks seeds 42 through 1041, unaligned logical starts, guarded destinations, poisoned prefixes and packed panel tails. Each generated case compares IKJ, blocking, both logical vector widths, one register layout, hierarchical traversal and packed execution with IJK under both outer orders. The special cases exercise all twelve layouts and split K into single-element panels. The first two terms −1 and (1+ε)(1−ε), with ε equal to FP32 machine epsilon, produce positive zero after separate rounding. Fusing the second multiply and addition would yield −ε². The suite also checks cancellation, subnormals, signed zeros, infinity signs, NaN classification and zero times infinity.
+
+The full graph sweep retains all original seeds and adds 64 larger graphs (2000 through 2063) to exercise full vectors on shared operands. Each of five new selections runs original, optimized and prepared schedules under allocating execution and three scratch policies. The separate FFN checker runs all 42 stateless configurations over all four lengths using both original and optimized schedules, allocating and best-fit workspaces, plus twelve packed configurations directly. Rust comparisons require exact bits except for NaN payloads. The external NumPy and CPU PyTorch checks remain independent reference-path checks with unchanged tolerances.
+
+~~~powershell
+cargo test --offline --locked --release -p nova-kernels -- --include-ignored
+cargo test --offline --locked --release -p nova-opt --test differential -- --include-ignored
+cargo run --offline --release -p nova-runtime --example vector_study -- check
+cargo run --offline --release -p nova-runtime --example memory_heap -- matrices
+~~~

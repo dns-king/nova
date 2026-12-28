@@ -4,6 +4,19 @@ NOVA investigates how a tensor compiler can run inference efficiently on resourc
 
 The Rust reference engine provides owned row-major tensors, checked shape arithmetic, broadcasting and a deterministic eager interpreter. It runs locally on one CPU thread.
 
+## Benchmark highlights
+
+On an Intel Core i5-12450H with one CPU thread, register blocking reduced mean
+feed-forward latency by **21% at sequence length 32** in the generic build
+(8.22 to 6.49 ms). The AVX2 results were inconclusive at all four lengths.
+
+![Mean FFN latency by sequence length. Generic cache plus register blocking was faster at all four lengths. AVX2 means were mixed.](docs/ffn-latency.svg)
+
+Both paths reuse a best-fit workspace. Each build compares the cache-only and
+combined kernels selected in a separate screening run. Bars show means from
+four sessions with unrestricted CPU affinity. See the [paired confidence intervals](docs/simd-results.md#ffn)
+and [experimental setup](docs/simd-benchmarks.md).
+
 ## CPU matrix kernels
 
 The default remains the increasing-K FP32 IJK reference. Select IKJ with
@@ -24,6 +37,31 @@ See [selection and packing](docs/matmul-kernels.md), [access patterns](docs/cach
 and [measurements and reproduction](docs/matmul-benchmarks.md). The best traversal depends
 on shape. Reusable packing costs additional memory and did not establish an FFN advantage
 over the fastest unpacked variant.
+
+## SIMD and register blocking
+
+`nova-kernels` also offers explicit four- and eight-column updates, register tiles and combined cache/register blocking. For example, with `Kernel`, `Width`, `Micro`, `Tile` and `Order` from that crate, select
+
+~~~rust
+let micro = Micro::new(Width::Eight, 2, 16)?;
+let kernel = Kernel::Hierarchical(micro, Tile::new(64, 128, 16)?, Order::Mkn);
+let executor = nova_runtime::GraphExecutor::with_kernel(kernel);
+~~~
+
+The standard build needs no AVX2. Eight logical lanes can use two narrower vectors.
+These strict kernels keep increasing-K FP32 order and target identical non-NaN bits.
+The original IJK default remains unchanged. There is no automatic tuning or runtime
+multiversioning. The optional AVX2 build requires a compatible host.
+
+~~~powershell
+cargo run --offline --release -p nova-kernels --example simd
+$env:NOVA_BENCH = 'smoke'
+cargo bench --offline -p nova-kernels --bench simd
+~~~
+
+See [kernel design](docs/simd-kernels.md), [CPU compatibility](docs/cpu-features.md)
+and [experiments and reproduction](docs/simd-benchmarks.md). Tile performance depends
+on shape, processor placement and compiler settings.
 
 ## Start on Windows
 
@@ -166,6 +204,16 @@ $env:CRITERION_HOME = (New-Item -ItemType Directory target/workspace-smoke-local
 cargo bench --offline --locked -p nova-runtime --bench memory
 Remove-Item Env:CRITERION_HOME
 ~~~
+
+![At length 32 a warm workspace reduced allocation calls from 31 to 6 and requested bytes from 788,476 to 49,656. Owned FP32 peak rose from 384 to 432 KiB.](docs/workspace-memory.svg)
+
+The [memory experiment](docs/memory-benchmarks.md) measured the allocating
+peak and calculated the workspace peak from retained scratch plus one output.
+The workspace requested **93.7% fewer bytes per call** while increasing this
+peak by **12.5%**. Both figures exclude borrowed inputs and parameters.
+
+Regenerate both README charts from the checked-in tables with
+`python scripts/readme_charts.py`. No benchmark rerun or plotting packages are required.
 
 ## Verify and measure
 

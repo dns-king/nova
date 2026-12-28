@@ -12,6 +12,7 @@ workspace = true
 bench = false
 
 [dependencies]
+nova-kernels = { path = "../nova-kernels" }
 nova-memory = { path = "../nova-memory" }
 nova-core = { path = "../nova-core" }
 nova-ir = { path = "../nova-ir" }

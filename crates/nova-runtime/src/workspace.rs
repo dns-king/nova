@@ -123,7 +123,7 @@ impl GraphExecutor {
                 match n.operation() {
                     Operation::Add => ops::add_into(arg(0)?, arg(1)?, dst),
                     Operation::Mul => ops::mul_into(arg(0)?, arg(1)?, dst),
-                    Operation::MatMul => ops::matmul_into(arg(0)?, arg(1)?, dst),
+                    Operation::MatMul => self.kernel.into_dest(arg(0)?, arg(1)?, dst),
                     Operation::Relu => ops::relu_into(arg(0)?, dst),
                     Operation::Gelu => ops::gelu_into(arg(0)?, dst),
                     Operation::Softmax(axis) => ops::softmax_into(arg(0)?, *axis, dst),
@@ -176,6 +176,40 @@ mod tests {
     use nova_ir::Graph;
     use nova_memory::Strategy;
     type Test = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn matrix_reuse() -> Test {
+        use nova_kernels::{Kernel, Order, Tile};
+        let mut g = Graph::new();
+        let x = g.input("x", &[2, 3])?;
+        let a = g.input("a", &[3, 7])?;
+        let b = g.input("b", &[7, 1])?;
+        let h = g.matmul(x, a)?;
+        let z = g.relu(h)?;
+        let q = g.matmul(z, b)?;
+        let y = g.relu(q)?;
+        let p = g.compile(&[y])?;
+        let m = MemoryPlan::new(&p, Strategy::BestFit)?;
+        let mut w = Workspace::new(&m, 112)?;
+        let a = Tensor::ones(&[3, 7])?;
+        let b = Tensor::ones(&[7, 1])?;
+        let t = Tile::new(3, 4, 2)?;
+        for k in [
+            Kernel::Reference,
+            Kernel::Reordered,
+            Kernel::Blocked(t, Order::Mkn),
+            Kernel::Blocked(t, Order::Mnk),
+        ] {
+            for v in [f32::INFINITY, -1., 3.] {
+                let x = Tensor::full(&[2, 3], v)?;
+                let args = [("x", &x), ("a", &a), ("b", &b)];
+                w.poison(|| f32::NAN);
+                let actual = GraphExecutor::with_kernel(k).run_with_workspace(&m, &mut w, args)?;
+                assert_eq!(GraphExecutor::new().run(&p, args)?, actual);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn poisoned_storage_and_recovery() -> Test {

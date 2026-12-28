@@ -87,3 +87,17 @@ cargo test --offline -p nova-memory -- --nocapture
 ~~~
 
 The [memory experiments](memory-benchmarks.md) report structural and allocator checks separately.
+
+## Strict matrix kernels
+
+The original IJK function remains the oracle. The [alternatives](matmul-kernels.md) are checked on 1,000 deterministic matrix cases (seeds 42 through 1041), independently varied tile boundaries, irregular products and all eight FFN projections. Tests reconstruct the panels, mutate the original right operand, compare each output bit except for NaN payloads, and guard the destination tail. Cancellation, signed zeros, zero times infinity, extreme magnitudes, subnormals and bad shapes or budgets have dedicated checks. A runtime test poisons storage and switches inputs and kernels on the same plan.
+
+The graph differential suite retains the original optimizer controls. Each additional stateless kernel runs original, strict optimized and prepared schedules, each allocating and with three workspace assignments. The 1,000-seed release run passed 36,000 additional graph comparisons, including output restoration. Matrix and FFN checks reported zero discrepancies. For matching finite results maximum absolute error was zero, as was relative error wherever the reference was nonzero. Existing external eager, graph and workspace exports passed NumPy and CPU PyTorch under the original tolerances. These external exports use the reference path. The alternative paths are verified against that path in Rust.
+
+~~~powershell
+cargo test --offline --release -p nova-kernels -- --include-ignored
+cargo test --offline --release -p nova-opt --test differential -- --include-ignored
+cargo run --offline --release -p nova-runtime --example memory_heap -- matrices
+~~~
+
+See [matrix experiments](matmul-benchmarks.md) for the allocation controls and timing boundaries.

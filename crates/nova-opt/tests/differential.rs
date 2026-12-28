@@ -73,83 +73,94 @@ fn case(seed: u32) -> Test {
     let e = GraphExecutor::new();
     let baseline = e.run(&p, bindings)?;
     let off = Config::disabled();
-    for cfg in [
-        Config::default(),
-        Config { fold: true, ..off },
-        Config { cse: true, ..off },
-        Config {
-            simplify: true,
-            ..off
-        },
-        Config { dce: true, ..off },
-        off,
+    use nova_kernels::{Kernel, Order, Tile};
+    for kernel in [
+        Kernel::Reference,
+        Kernel::Reordered,
+        Kernel::Blocked(Tile::new(2, 3, 2)?, Order::Mkn),
+        Kernel::Blocked(Tile::new(2, 3, 2)?, Order::Mnk),
     ] {
-        let r = Optimizer::new(cfg).optimize(&g, &outputs)?;
-        let prepared = Optimizer::new(cfg).prepare(
-            &g,
-            &outputs,
-            nova_opt::Policy {
-                runs: std::num::NonZeroUsize::new(100).unwrap(),
-                setup_per_node: 0,
-                max_constant_growth: 4096,
+        let e = GraphExecutor::with_kernel(kernel);
+        for cfg in [
+            Config::default(),
+            Config { fold: true, ..off },
+            Config { cse: true, ..off },
+            Config {
+                simplify: true,
+                ..off
             },
-        )?;
-        for (q, restore, original) in [
-            (r.plan(), false, false),
-            (prepared.plan(), true, false),
-            (&p, false, true),
+            Config { dce: true, ..off },
+            off,
         ] {
-            let standard = cfg.fold && cfg.cse && cfg.simplify && cfg.dce;
-            if original && !standard {
-                continue;
-            }
-            for strategy in [
-                None,
-                Some(Strategy::Dedicated),
-                Some(Strategy::FirstFit),
-                Some(Strategy::BestFit),
+            let r = Optimizer::new(cfg).optimize(&g, &outputs)?;
+            let prepared = Optimizer::new(cfg).prepare(
+                &g,
+                &outputs,
+                nova_opt::Policy {
+                    runs: std::num::NonZeroUsize::new(100).unwrap(),
+                    setup_per_node: 0,
+                    max_constant_growth: 4096,
+                },
+            )?;
+            for (q, restore, original) in [
+                (r.plan(), false, false),
+                (prepared.plan(), true, false),
+                (&p, false, true),
             ] {
-                if (!standard && strategy.is_some()) || (original && strategy.is_none()) {
+                let standard = cfg.fold && cfg.cse && cfg.simplify && cfg.dce;
+                if (original || !matches!(kernel, Kernel::Reference)) && !standard {
                     continue;
                 }
-                let memory = strategy.map(|s| MemoryPlan::new(q, s)).transpose()?;
-                let result = if let Some(m) = &memory {
-                    let mut w = Workspace::new(m, 1 << 20)?;
-                    e.run_with_workspace(m, &mut w, bindings)?
-                } else {
-                    e.run(q, bindings)?
-                };
-                let result = if restore {
-                    prepared.materialize(result)?
-                } else {
-                    result
-                };
-                assert_eq!(baseline.len(), result.len());
-                for (i, (a, b)) in baseline.iter().zip(result).enumerate() {
-                    assert_eq!(a.shape(), b.shape());
-                    for (j, (&x, &y)) in a.data().iter().zip(b.data()).enumerate() {
-                        if x.to_bits() != y.to_bits() && !(x.is_nan() && y.is_nan()) {
-                            let reason = if x.is_nan() || y.is_nan() {
-                                "NaN"
-                            } else if x.is_infinite() || y.is_infinite() {
-                                "infinity"
-                            } else if x == 0. && y == 0. {
-                                "signed zero"
-                            } else {
-                                "finite"
-                            };
-                            let details =
-                                memory.as_ref().map(ToString::to_string).unwrap_or_default();
-                            let message = format!(
-                                "seed {seed}, shape {dims:?}, {cfg:?}, prepared {restore}, {strategy:?}, output {i}, element {j}, {reason}: {x} ({:08x}) vs {y} ({:08x})\n{p}\n{q}\n{details}",
-                                x.to_bits(),
-                                y.to_bits()
-                            );
-                            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                                .join("../../target/opt-failures");
-                            std::fs::create_dir_all(&dir)?;
-                            std::fs::write(dir.join(format!("seed-{seed}.txt")), &message)?;
-                            panic!("{message}");
+                for strategy in [
+                    None,
+                    Some(Strategy::Dedicated),
+                    Some(Strategy::FirstFit),
+                    Some(Strategy::BestFit),
+                ] {
+                    if (!standard && strategy.is_some())
+                        || (original && strategy.is_none() && matches!(kernel, Kernel::Reference))
+                    {
+                        continue;
+                    }
+                    let memory = strategy.map(|s| MemoryPlan::new(q, s)).transpose()?;
+                    let result = if let Some(m) = &memory {
+                        let mut w = Workspace::new(m, 1 << 20)?;
+                        e.run_with_workspace(m, &mut w, bindings)?
+                    } else {
+                        e.run(q, bindings)?
+                    };
+                    let result = if restore {
+                        prepared.materialize(result)?
+                    } else {
+                        result
+                    };
+                    assert_eq!(baseline.len(), result.len());
+                    for (i, (a, b)) in baseline.iter().zip(result).enumerate() {
+                        assert_eq!(a.shape(), b.shape());
+                        for (j, (&x, &y)) in a.data().iter().zip(b.data()).enumerate() {
+                            if x.to_bits() != y.to_bits() && !(x.is_nan() && y.is_nan()) {
+                                let reason = if x.is_nan() || y.is_nan() {
+                                    "NaN"
+                                } else if x.is_infinite() || y.is_infinite() {
+                                    "infinity"
+                                } else if x == 0. && y == 0. {
+                                    "signed zero"
+                                } else {
+                                    "finite"
+                                };
+                                let details =
+                                    memory.as_ref().map(ToString::to_string).unwrap_or_default();
+                                let message = format!(
+                                    "seed {seed}, {kernel:?}, shape {dims:?}, {cfg:?}, prepared {restore}, {strategy:?}, output {i}, element {j}, {reason}: {x} ({:08x}) vs {y} ({:08x})\n{p}\n{q}\n{details}",
+                                    x.to_bits(),
+                                    y.to_bits()
+                                );
+                                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                    .join("../../target/opt-failures");
+                                std::fs::create_dir_all(&dir)?;
+                                std::fs::write(dir.join(format!("seed-{seed}.txt")), &message)?;
+                                panic!("{message}");
+                            }
                         }
                     }
                 }

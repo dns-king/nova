@@ -17,6 +17,7 @@ nova-ir = { path = "../nova-ir" }
 nova-reference = { path = "../nova-reference" }
 
 [dev-dependencies]
+nova-kernels = { path = "../nova-kernels" }
 nova-memory = { path = "../nova-memory" }
 nova-runtime = { path = "../nova-runtime" }
 stats_alloc = "0.1.10"

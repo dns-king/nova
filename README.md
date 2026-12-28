@@ -4,6 +4,27 @@ NOVA investigates how a tensor compiler can run inference efficiently on resourc
 
 The Rust reference engine provides owned row-major tensors, checked shape arithmetic, broadcasting and a deterministic eager interpreter. It runs locally on one CPU thread.
 
+## CPU matrix kernels
+
+The default remains the increasing-K FP32 IJK reference. Select IKJ with
+`GraphExecutor::with_kernel(nova_kernels::Kernel::Reordered)` or use
+`Kernel::Blocked(Tile::new(64, 128, 16)?, Order::Mkn)` for an explicit tile.
+Both allocating and workspace execution accept the same schedules. Strict kernels target
+bitwise equality for non-NaNs on the same build. A separate `PackedRhs::prepare`
+snapshot supports fixed weights and must be rebuilt when weights change.
+
+~~~powershell
+cargo run --offline --release -p nova-kernels --example matmul
+cargo run --offline --release -p nova-runtime --example kernel_ffn
+$env:NOVA_BENCH = 'smoke'
+cargo bench --offline -p nova-kernels --bench matmul
+~~~
+
+See [selection and packing](docs/matmul-kernels.md), [access patterns](docs/cache-locality.md)
+and [measurements and reproduction](docs/matmul-benchmarks.md). The best traversal depends
+on shape. Reusable packing costs additional memory and did not establish an FFN advantage
+over the fastest unpacked variant.
+
 ## Start on Windows
 
 Install stable Rust with Cargo, rustfmt and Clippy. The Windows MSVC target needs the Visual Studio C++ build tools and Windows SDK for linking. This workspace uses edition 2024 and was tested with Rust 1.100.0. From the workspace root in PowerShell, fetch dependencies once, then run offline.

@@ -20,7 +20,7 @@ The same deterministic block in examples/support drives the example, validation,
 
 ## Symbolic execution
 
-nova-ir depends only on nova-core. It shares shape checks with nova-reference while keeping [symbolic definitions](ir.md) independent of kernels. nova-runtime depends on those three crates and nova-memory. Its [allocating executor](graph-execution.md) dispatches each reachable kernel through ReferenceInterpreter. The graph examples and benchmarks import the existing deterministic block as development support.
+nova-ir depends only on nova-core. It shares shape checks with nova-reference while keeping [symbolic definitions](ir.md) independent of kernels. nova-runtime depends on those three crates, nova-memory and nova-kernels. Its [allocating executor](graph-execution.md) uses ReferenceInterpreter except for MatMul, which defaults to the same reference operation through explicit [kernel selection](matmul-kernels.md). nova-kernels depends on nova-core and nova-reference for checked storage and the baseline. This selection never changes IR construction, constant folding, scheduling or memory planning. The graph examples and benchmarks import the existing deterministic block as development support.
 
 ## Explicit compilation passes
 
@@ -28,4 +28,4 @@ nova-opt uses nova-ir for checked graph rebuilding and nova-core and nova-refere
 
 ## Workspace execution
 
-nova-memory depends only on nova-core and nova-ir. It computes [storage assignments](memory-planning.md) from validated schedules without numerical dispatch. nova-runtime pairs those assignments with [exclusive reusable storage](workspace-execution.md). The allocating executor remains independent. Both paths share arithmetic in nova-reference. The optimizer and runtime use each other only for development targets. Neither needs the other as a production dependency.
+nova-memory depends only on nova-core and nova-ir. It computes [storage assignments](memory-planning.md) from validated schedules without numerical dispatch. nova-runtime pairs those assignments with [exclusive reusable storage](workspace-execution.md). The allocating executor remains independent. Both paths use the same selected MatMul and share all other arithmetic in nova-reference. The optimizer and runtime use each other only for development targets. Neither needs the other as a production dependency.

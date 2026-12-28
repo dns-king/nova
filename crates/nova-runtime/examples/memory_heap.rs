@@ -47,7 +47,10 @@ fn aliases() -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
-    let names = if std::env::args().any(|a| a == "challenges") {
+    let matrices = std::env::args().any(|a| a == "matrices");
+    let names = if matrices {
+        vec!["ffn1", "ffn8", "ffn32", "ffn128"]
+    } else if std::env::args().any(|a| a == "challenges") {
         memory::CHALLENGES.to_vec()
     } else {
         memory::CASES
@@ -102,6 +105,38 @@ fn main() -> Result<()> {
             c.verify(&p, &m, &mut w);
             let warm = count(|| c.planned(&m, &mut w));
             assert_eq!(warm, count(|| c.planned(&m, &mut w)));
+            if matrices {
+                use nova_kernels::{Kernel, Order, PackedRhs, Tile};
+                let t = Tile::new(64, 128, 16)?;
+                for k in [
+                    Kernel::Reordered,
+                    Kernel::Blocked(t, Order::Mkn),
+                    Kernel::Blocked(t, Order::Mnk),
+                ] {
+                    let e = GraphExecutor::with_kernel(k);
+                    assert_eq!(count(|| e.run(&p, c.inputs()).unwrap()), base);
+                    for _ in 0..2 {
+                        assert_eq!(
+                            count(|| e.run_with_workspace(&m, &mut w, c.inputs()).unwrap()),
+                            warm
+                        );
+                    }
+                }
+                let a = Tensor::ones(&[32, 384])?;
+                let b = Tensor::ones(&[384, 1536])?;
+                let packed = PackedRhs::prepare(&b, t, Order::Mkn, PackedRhs::LIMIT)?;
+                let mut dst = vec![0.; 32 * 1536];
+                let direct = count(|| {
+                    packed
+                        .into_dest(
+                            (&a).into(),
+                            nova_reference::ops::Dest::new(&[32, 1536], &mut dst).unwrap(),
+                        )
+                        .unwrap()
+                });
+                assert_eq!(direct["allocations"], 0);
+                assert_eq!(direct["reallocations"], 0);
+            }
             assert!(w.capacities().eq(caps));
             let containers = (control["allocations"].as_u64().unwrap() as usize)
                 .checked_sub(output_allocs)

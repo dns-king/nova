@@ -79,9 +79,17 @@ impl Value<'_> {
 /// Stateless single-threaded executor.
 #[derive(Default)]
 pub struct GraphExecutor {
+    kernel: nova_kernels::Kernel,
     engine: ReferenceInterpreter,
 }
 impl GraphExecutor {
+    /// Select only matrix multiplication. The compiled schedule is unchanged.
+    pub fn with_kernel(kernel: nova_kernels::Kernel) -> Self {
+        Self {
+            kernel,
+            ..Self::default()
+        }
+    }
     /// Construct a reference executor.
     pub fn new() -> Self {
         Self::default()
@@ -151,7 +159,7 @@ impl GraphExecutor {
                 Input(_) | Constant(_) => continue,
                 Add => e.add(arg(0)?, arg(1)?),
                 Mul => e.mul(arg(0)?, arg(1)?),
-                MatMul => e.matmul(arg(0)?, arg(1)?),
+                MatMul => self.kernel.matmul(arg(0)?, arg(1)?),
                 Relu => e.relu(arg(0)?),
                 Gelu => e.gelu(arg(0)?),
                 Softmax(axis) => e.softmax(arg(0)?, *axis),

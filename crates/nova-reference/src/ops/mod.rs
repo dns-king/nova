@@ -58,6 +58,11 @@ impl<'a> Dest<'a> {
         check(shape, data.len())?;
         Ok(Self { shape, data })
     }
+    /// Consume the destination and expose only the validated logical extent.
+    pub fn into_slice(self, expected: &[usize]) -> Result<&'a mut [f32]> {
+        self.expect(expected)?;
+        Ok(self.data)
+    }
     fn expect(&self, shape: &[usize]) -> Result<()> {
         if self.shape != shape {
             return Err(Error::ShapeMismatch(

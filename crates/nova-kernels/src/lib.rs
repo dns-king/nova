@@ -1,5 +1,7 @@
 //! Strict FP32 CPU matrix products on checked row-major slices.
+mod fused;
 mod simd;
+pub use fused::{Chain, Post, elementwise, project};
 use nova_core::{Result, Tensor, shape};
 use nova_reference::ops::{self, Dest, View};
 pub use simd::{Micro, UnsupportedMicro, Width, features};

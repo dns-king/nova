@@ -1,5 +1,6 @@
 //! Static, out-of-place storage for compact FP32 schedules.
 mod assign;
+use nova_fusion::Schedule;
 use nova_ir::{ExecutionPlan, LastUse, Node, Operation, SlotId};
 use std::fmt;
 
@@ -62,7 +63,7 @@ pub struct Buffer {
 }
 
 /// Checked payload totals. All fields exclude allocator overhead.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Statistics {
     /// Number of transient numerical results.
     pub intermediates: usize,
@@ -130,16 +131,16 @@ fn size(n: &Node) -> Result<usize> {
 }
 
 /// Immutable assignment bound to the exact schedule from which it was built.
-pub struct MemoryPlan<'a> {
-    plan: &'a ExecutionPlan,
+pub struct MemoryPlan<'a, P = ExecutionPlan> {
+    plan: &'a P,
     strategy: Strategy,
     entries: Vec<Entry>,
     buffers: Vec<Buffer>,
     stats: Statistics,
 }
-impl<'a> MemoryPlan<'a> {
+impl<'a, P: Schedule> MemoryPlan<'a, P> {
     /// Assign and verify every reachable slot.
-    pub fn new(plan: &'a ExecutionPlan, strategy: Strategy) -> Result<Self> {
+    pub fn new(plan: &'a P, strategy: Strategy) -> Result<Self> {
         let mut entries = Vec::with_capacity(plan.slot_count());
         let mut positions = vec![None; plan.slot_count()];
         for (i, s) in plan.output_slots().iter().enumerate() {
@@ -182,7 +183,7 @@ impl<'a> MemoryPlan<'a> {
         Ok(m)
     }
     /// Bound plan, including its original input and output contract.
-    pub fn plan(&self) -> &'a ExecutionPlan {
+    pub fn plan(&self) -> &'a P {
         self.plan
     }
     /// Selection rule.
@@ -284,7 +285,7 @@ impl<'a> MemoryPlan<'a> {
         Ok(s)
     }
 }
-impl fmt::Display for MemoryPlan<'_> {
+impl<P: Schedule> fmt::Display for MemoryPlan<'_, P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,

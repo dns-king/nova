@@ -4,7 +4,7 @@ The planner answers a specific question. Given the exact order of kernels alread
 
 ## Storage and lifetimes
 
-`nova_memory::MemoryPlan::new(&execution, strategy)` borrows an immutable ExecutionPlan. All positions refer to compact schedule slots, including source steps. The planner uses the existing operand list and [LastUse endpoints](liveness.md). It never traverses unreachable graph definitions.
+`nova_memory::MemoryPlan::new(&execution, strategy)` borrows an immutable ExecutionPlan or [physical schedule](operator-fusion.md). Physical slots index surviving values. An external source can remain live longer when a producer moves to a later consumer. The planner uses recomputed physical endpoints for assignment and validation. The workspace type tracks the schedule kind and execution also checks exact plan identity. All positions refer to compact schedule slots, including source steps. The planner uses the existing operand list and [LastUse endpoints](liveness.md). It never traverses unreachable graph definitions.
 
 | Definition | Storage during execution | Return behavior |
 |---|---|---|

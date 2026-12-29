@@ -12,7 +12,9 @@ pub fn relu_into(x: super::View, out: super::Dest) -> Result<()> {
     }
     Ok(())
 }
-fn relu_value(v: f32) -> f32 {
+/// Scalar relu with the reference special-value policy.
+#[inline]
+pub fn relu_value(v: f32) -> f32 {
     if v <= 0. { 0. } else { v }
 }
 
@@ -28,7 +30,9 @@ pub fn gelu_into(x: super::View, out: super::Dest) -> Result<()> {
     }
     Ok(())
 }
-fn gelu_value(value: f32) -> f32 {
+/// Scalar gelu with the reference special-value policy.
+#[inline]
+pub fn gelu_value(value: f32) -> f32 {
     let v = f64::from(value);
     if v == f64::NEG_INFINITY {
         return -0.;

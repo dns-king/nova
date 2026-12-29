@@ -114,3 +114,27 @@ cargo test --offline --locked --release -p nova-opt --test differential -- --inc
 cargo run --offline --release -p nova-runtime --example vector_study -- check
 cargo run --offline --release -p nova-runtime --example memory_heap -- matrices
 ~~~
+
+## Physical execution
+
+The [fusion suite](../crates/nova-runtime/tests/fusion.rs) checks 1,040 deterministic
+cases against original reference execution. It compares allocating and workspace
+results before and after fusion across original, optimized and prepared plans,
+including output restoration. On the original graphs it accepted AddRelu 83,
+AddGelu 80, AddAdd 160, MulAdd 80, Bias 480, BiasRelu 80, BiasGelu 80,
+BiasResidual 80 and AddNorm 80 times. A graph may contain multiple groups.
+The suite requires coverage of all nine patterns. Failures of numerical parity
+write reproduction data under ignored target/fusion-failures.
+
+The [final-store tests](../crates/nova-kernels/tests/epilogues.rs) cover both
+logical widths, all microtiles, both cache orders, odd tails, K values
+3, 4, 5, 8 and 9 with BK 4, cancellation, special values and a product that
+would change under contraction. Workspace tests cover poisoned storage, failed
+dispatch recovery, delayed operands, identity checks and retained outputs.
+The [study](fusion-benchmarks.md) checks every measured pair before timing.
+Independent Python validation covers the original reference paths.
+
+~~~powershell
+cargo test --offline --locked --release -p nova-runtime --test fusion -- --include-ignored --nocapture
+cargo test --offline --locked --release -p nova-kernels --test epilogues
+~~~

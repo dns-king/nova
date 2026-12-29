@@ -211,6 +211,14 @@ name = "nova-core"
 version = "0.1.0"
 
 [[package]]
+name = "nova-fusion"
+version = "0.1.0"
+dependencies = [
+ "nova-core",
+ "nova-ir",
+]
+
+[[package]]
 name = "nova-ir"
 version = "0.1.0"
 dependencies = [
@@ -232,6 +240,7 @@ name = "nova-memory"
 version = "0.1.0"
 dependencies = [
  "nova-core",
+ "nova-fusion",
  "nova-ir",
 ]
 
@@ -266,6 +275,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "nova-core",
+ "nova-fusion",
  "nova-ir",
  "nova-kernels",
  "nova-memory",

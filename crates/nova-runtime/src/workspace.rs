@@ -1,20 +1,21 @@
 use crate::{Error, GraphExecutor};
 use nova_core::Tensor;
+use nova_fusion::Schedule;
 use nova_ir::{Node, Operation};
 use nova_memory::{MemoryPlan, Storage};
 use nova_reference::ops::{self, Dest, View};
 use std::collections::HashMap;
 
 /// Mutable scratch bound to one immutable memory plan. No caller data is retained.
-pub struct Workspace<'a> {
-    memory: &'a MemoryPlan<'a>,
+pub struct Workspace<'a, P = nova_ir::ExecutionPlan> {
+    memory: &'a MemoryPlan<'a, P>,
     buffers: Vec<Vec<f32>>,
     nodes: Vec<&'a Node>,
     names: HashMap<&'a str, usize>,
 }
-impl<'a> Workspace<'a> {
+impl<'a, P: Schedule> Workspace<'a, P> {
     /// Allocate all backing buffers once with an explicit FP32 payload byte ceiling.
-    pub fn new(memory: &'a MemoryPlan<'a>, limit: usize) -> Result<Self, Error> {
+    pub fn new(memory: &'a MemoryPlan<'a, P>, limit: usize) -> Result<Self, Error> {
         let bytes = memory.statistics().workspace;
         if bytes > limit {
             return Err(Error::WorkspaceBudget(bytes, limit));
@@ -58,16 +59,17 @@ impl<'a> Workspace<'a> {
 }
 impl GraphExecutor {
     /// Run the fixed schedule using exclusive scratch and return independently owned outputs.
-    pub fn run_with_workspace<'a>(
+    pub fn run_with_workspace<'a, P: Schedule>(
         &self,
-        memory: &MemoryPlan<'_>,
-        ws: &mut Workspace<'_>,
+        memory: &MemoryPlan<'_, P>,
+        ws: &mut Workspace<'_, P>,
         bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
     ) -> Result<Vec<Tensor>, Error> {
         if !std::ptr::eq(memory, ws.memory) {
             return Err(Error::WorkspaceMismatch);
         }
         let p = memory.plan();
+        self.check_kernel(p)?;
         let mut sources = vec![None; p.slot_count()];
         for (name, t) in bindings {
             let &i = ws
@@ -103,7 +105,7 @@ impl GraphExecutor {
                 let arg = |i: usize| -> Result<View<'_>, Error> {
                     let j = args[i].index();
                     let entry = entries[j];
-                    let missing = || Error::Unavailable(n.inputs()[i]);
+                    let missing = || Error::Unavailable(ws.nodes[j].id());
                     match entry.storage {
                         Storage::Input | Storage::Constant => {
                             Ok(sources[j].ok_or_else(missing)?.into())
@@ -120,6 +122,9 @@ impl GraphExecutor {
                     }
                 };
                 let dst = Dest::new(n.shape(), out).map_err(error)?;
+                if let Some(pattern) = p.pattern(slot) {
+                    return self.fused(pattern, n, arg, dst);
+                }
                 match n.operation() {
                     Operation::Add => ops::add_into(arg(0)?, arg(1)?, dst),
                     Operation::Mul => ops::mul_into(arg(0)?, arg(1)?, dst),
@@ -176,6 +181,36 @@ mod tests {
     use nova_ir::Graph;
     use nova_memory::Strategy;
     type Test = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn physical_recovery() -> Test {
+        use nova_fusion::Config;
+        let mut g = Graph::new();
+        let x = g.input("x", &[2, 3])?;
+        let a = g.add(x, x)?;
+        let y = g.gelu(a)?;
+        let z = g.mul(y, x)?;
+        let p = g.compile(&[z])?;
+        let e = GraphExecutor::new();
+        let q = e.discover(&p, Config::all()).schedule()?;
+        let m = MemoryPlan::new(&q, Strategy::BestFit)?;
+        let mut ws = Workspace::new(&m, 24)?;
+        let mut wrong = Graph::new();
+        let flat = wrong.input("x", &[6])?;
+        let save = ws.nodes[0];
+        ws.nodes[0] = wrong.node(flat)?;
+        let bad = Tensor::ones(&[6])?;
+        assert!(matches!(
+            e.run_with_workspace(&m, &mut ws, [("x", &bad)]),
+            Err(Error::Execution(..))
+        ));
+        ws.nodes[0] = save;
+        ws.poison(|| f32::NAN);
+        let good = Tensor::ones(&[2, 3])?;
+        let args = [("x", &good)];
+        assert_eq!(e.run(&p, args)?, e.run_with_workspace(&m, &mut ws, args)?);
+        Ok(())
+    }
 
     #[test]
     fn matrix_reuse() -> Test {

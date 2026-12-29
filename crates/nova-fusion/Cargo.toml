@@ -1,0 +1,16 @@
+[package]
+name = "nova-fusion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-core = { path = "../nova-core" }
+nova-ir = { path = "../nova-ir" }

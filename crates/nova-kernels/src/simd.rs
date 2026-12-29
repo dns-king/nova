@@ -1,4 +1,5 @@
 //! Independent column lanes. No alignment assumption beyond f32.
+use super::fused::Finish;
 use wide::{f32x4, f32x8};
 /// Logical FP32 columns per vector. Instruction width depends on the build.
 #[derive(Clone, Copy, Debug)]
@@ -113,14 +114,25 @@ impl Micro {
         cache: Option<(Tile, Order)>,
         packed: bool,
     ) {
+        self.compute::<false>((a, b), c, dims, cache, packed, None);
+    }
+    pub(super) fn compute<const FUSED: bool>(
+        self,
+        (a, b): (&[f32], &[f32]),
+        c: &mut [f32],
+        dims: [usize; 3],
+        cache: Option<(Tile, Order)>,
+        packed: bool,
+        finish: Option<Finish>,
+    ) {
         let [m, k, n] = dims;
         let mut visit = |p: Panel| {
             macro_rules! select {
                 ($v:ty,$q:literal) => {
                     match self.rows {
-                        1 => micro::<$v, 1, $q>(a, b, c, k, n, p),
-                        2 => micro::<$v, 2, $q>(a, b, c, k, n, p),
-                        _ => micro::<$v, 4, $q>(a, b, c, k, n, p),
+                        1 => micro::<$v, 1, $q, FUSED>(a, b, c, k, n, p, finish),
+                        2 => micro::<$v, 2, $q, FUSED>(a, b, c, k, n, p, finish),
+                        _ => micro::<$v, 4, $q, FUSED>(a, b, c, k, n, p, finish),
                     }
                 };
             }
@@ -146,14 +158,20 @@ impl Micro {
 }
 
 // MR rows by Q vectors. Every index stays inside a validated tensor or panel.
-fn micro<V: Lane, const MR: usize, const Q: usize>(
+fn micro<V: Lane, const MR: usize, const Q: usize, const FUSED: bool>(
     a: &[f32],
     b: &[f32],
     c: &mut [f32],
     k: usize,
     n: usize,
     p: Panel,
+    finish: Option<Finish>,
 ) {
+    let final_store = if FUSED && p.depth.end == k {
+        finish
+    } else {
+        None
+    };
     let nr = Q * V::W;
     let bottom = p.rows.end - p.rows.len() % MR;
     let right = p.cols.len() / nr * nr;
@@ -182,7 +200,17 @@ fn micro<V: Lane, const MR: usize, const Q: usize>(
             }
             for (r, values) in acc.iter().enumerate() {
                 for (q, v) in values.iter().enumerate() {
-                    v.store(&mut c[(i + r) * n + j + q * V::W..]);
+                    let col = j + q * V::W;
+                    let start = (i + r) * n + col;
+                    if let Some(f) = final_store {
+                        let mut lanes = [0.; 8];
+                        v.store(&mut lanes);
+                        for l in 0..V::W {
+                            c[start + l] = f.apply(lanes[l], col + l, start + l);
+                        }
+                    } else {
+                        v.store(&mut c[start..]);
+                    }
                 }
             }
         }
@@ -201,7 +229,17 @@ fn micro<V: Lane, const MR: usize, const Q: usize>(
         }
         for depth in p.depth.clone() {
             let start = p.base + depth * p.stride + skip;
-            row::<V>(a[i * k + depth], &b[start..start + width], dst)
+            let x = a[i * k + depth];
+            if let Some(f) = final_store
+                && depth == k - 1
+            {
+                for (l, (z, y)) in dst.iter_mut().zip(&b[start..start + width]).enumerate() {
+                    let col = p.cols.start + skip + l;
+                    *z = f.apply(*z + x * y, col, i * n + col);
+                }
+            } else {
+                row::<V>(x, &b[start..start + width], dst)
+            }
         }
     }
 }

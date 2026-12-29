@@ -17,6 +17,25 @@ combined kernels selected in a separate screening run. Bars show means from
 four sessions with unrestricted CPU affinity. See the [paired confidence intervals](docs/simd-results.md#ffn)
 and [experimental setup](docs/simd-benchmarks.md).
 
+## Operator fusion
+
+Explicit [physical schedules](docs/operator-fusion.md) combine Add with ReLU,
+exact GELU, another Add or LayerNorm, and Mul with Add. Register and hierarchical
+MatMul support a final bias store with optional ReLU, GELU or residual addition.
+The [kernels](docs/fused-kernels.md) preserve FP32 rounding and increasing K order.
+Shared or requested intermediates stay available. Fusion defaults to off.
+
+At 32 tokens, combining the two element-wise chains reduced paired mean workspace
+latency by **5.6%** in the generic build. Fusing both projections cut best-fit
+scratch from 384 to 240 KiB but increased latency by **11.1%** in its own comparison.
+These results depend on kernel and CPU placement. See the [paired study and reproduction commands](docs/fusion-benchmarks.md).
+
+~~~powershell
+cargo run --offline --release -p nova-runtime --example fusion
+$env:NOVA_BENCH = 'smoke'
+cargo bench --offline -p nova-runtime --bench fusion
+~~~
+
 ## CPU matrix kernels
 
 The default remains the increasing-K FP32 IJK reference. Select IKJ with

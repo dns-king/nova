@@ -1,5 +1,8 @@
 //! Eager CPU execution of validated tensor programs.
+mod fusion;
 mod profile;
+pub use fusion::Report;
+use nova_fusion::Schedule;
 mod workspace;
 use nova_core::Tensor;
 use nova_ir::{ExecutionPlan, LastUse, NodeId, Operation};
@@ -26,6 +29,8 @@ pub enum Error {
     ProfileOverflow,
     /// Workspace belongs to a different immutable memory plan.
     WorkspaceMismatch,
+    /// A final-store schedule needs a register microkernel.
+    UnsupportedEpilogue,
     /// Required payload bytes and configured limit.
     WorkspaceBudget(usize, usize),
     /// Workspace backing allocation failed.
@@ -44,6 +49,7 @@ impl fmt::Display for Error {
             Unexpected(n) => write!(f, "unexpected input {n:?}"),
             Shape(n, e, a) => write!(f, "input {n:?} requires {e:?}, got {a:?}"),
             Execution(id, op, e) => write!(f, "{id} {op}: {e}"),
+            UnsupportedEpilogue => f.write_str("schedule requires a register epilogue"),
             WorkspaceMismatch => f.write_str("workspace belongs to a different plan"),
             WorkspaceBudget(n, max) => write!(f, "workspace needs {n} bytes, limit {max}"),
             AllocationFailure => f.write_str("workspace allocation failed"),
@@ -102,13 +108,14 @@ impl GraphExecutor {
     ) -> Result<Vec<Tensor>, Error> {
         self.execute(plan, bindings, |_| {})
     }
-    fn execute<'a>(
+    fn execute<'a, P: Schedule>(
         &self,
-        plan: &ExecutionPlan,
+        plan: &P,
         bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
         mut observe: impl FnMut(Event),
     ) -> Result<Vec<Tensor>, Error> {
         use Operation::*;
+        self.check_kernel(plan)?;
         let mut names = HashMap::new();
         let mut slots: Vec<Option<Value>> = (0..plan.slot_count()).map(|_| None).collect();
         observe(Event::Slots(slots.capacity()));
@@ -153,19 +160,31 @@ impl GraphExecutor {
                 slots[args[i].index()]
                     .as_ref()
                     .map(Value::tensor)
-                    .ok_or(Error::Unavailable(n.inputs()[i]))
+                    .ok_or(Error::Unavailable(n.id()))
             };
-            let result = match n.operation() {
-                Input(_) | Constant(_) => continue,
-                Add => e.add(arg(0)?, arg(1)?),
-                Mul => e.mul(arg(0)?, arg(1)?),
-                MatMul => self.kernel.matmul(arg(0)?, arg(1)?),
-                Relu => e.relu(arg(0)?),
-                Gelu => e.gelu(arg(0)?),
-                Softmax(axis) => e.softmax(arg(0)?, *axis),
-                LayerNorm(eps) => e.layer_norm(arg(0)?, arg(1)?, arg(2)?, *eps),
-            }
-            .map_err(|err| Error::Execution(n.id(), n.operation().name(), err))?;
+            let result = if let Some(p) = plan.pattern(dest) {
+                let error = |err| Error::Execution(n.id(), n.operation().name(), err);
+                let mut t = Tensor::zeros(n.shape()).map_err(error)?;
+                self.fused(
+                    p,
+                    n,
+                    |i| arg(i).map(Into::into),
+                    nova_reference::ops::Dest::new(n.shape(), t.data_mut()).map_err(error)?,
+                )?;
+                t
+            } else {
+                match n.operation() {
+                    Input(_) | Constant(_) => continue,
+                    Add => e.add(arg(0)?, arg(1)?),
+                    Mul => e.mul(arg(0)?, arg(1)?),
+                    MatMul => self.kernel.matmul(arg(0)?, arg(1)?),
+                    Relu => e.relu(arg(0)?),
+                    Gelu => e.gelu(arg(0)?),
+                    Softmax(axis) => e.softmax(arg(0)?, *axis),
+                    LayerNorm(eps) => e.layer_norm(arg(0)?, arg(1)?, arg(2)?, *eps),
+                }
+                .map_err(|err| Error::Execution(n.id(), n.operation().name(), err))?
+            };
             observe(Event::Computed(n.id(), size_of_val(result.data())));
             slots[dest.index()] = Some(Value::Owned(result));
             // The fresh result coexists with every operand. Taking a slot

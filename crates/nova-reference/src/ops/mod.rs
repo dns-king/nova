@@ -4,9 +4,9 @@ mod elementwise;
 mod layernorm;
 mod matmul;
 mod softmax;
-pub use activation::{gelu, gelu_into, relu, relu_into};
+pub use activation::{gelu, gelu_into, gelu_value, relu, relu_into, relu_value};
 pub use elementwise::{add, add_into, mul, mul_into};
-pub use layernorm::{layer_norm, layer_norm_into};
+pub use layernorm::{add_norm_into, layer_norm, layer_norm_into};
 pub use matmul::{matmul, matmul_into};
 pub use softmax::{softmax, softmax_into};
 

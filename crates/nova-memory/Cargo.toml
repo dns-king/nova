@@ -12,5 +12,6 @@ workspace = true
 bench = false
 
 [dependencies]
+nova-fusion = { path = "../nova-fusion" }
 nova-core = { path = "../nova-core" }
 nova-ir = { path = "../nova-ir" }

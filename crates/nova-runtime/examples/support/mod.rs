@@ -1,5 +1,5 @@
 #[path = "../../../nova-reference/examples/support/mod.rs"]
-mod eager;
+pub(super) mod eager;
 pub use eager::Block;
 mod symbolic;
 use nova_reference::Tensor;

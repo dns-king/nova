@@ -28,7 +28,7 @@ nova-opt uses nova-ir for checked graph rebuilding and nova-core and nova-refere
 
 ## Workspace execution
 
-nova-memory depends only on nova-core and nova-ir. It computes [storage assignments](memory-planning.md) from validated schedules without numerical dispatch. nova-runtime pairs those assignments with [exclusive reusable storage](workspace-execution.md). The allocating executor remains independent. Both paths use the same selected MatMul and share all other arithmetic in nova-reference. The optimizer and runtime use each other only for development targets. Neither needs the other as a production dependency.
+nova-memory depends on nova-core, nova-ir and nova-fusion. The latter defines the sealed schedule interface and implements it for both ExecutionPlan and an opt-in [physical schedule](operator-fusion.md). It uses graph and shape metadata without linking numerical implementations. nova-memory computes [storage assignments](memory-planning.md) from validated schedules without numerical dispatch. nova-runtime pairs those assignments with [exclusive reusable storage](workspace-execution.md). The allocating executor remains independent. Both paths use the same selected MatMul and share destination kernels in nova-reference and nova-kernels. Only the runtime connects fusion patterns to concrete numerical implementations. The optimizer and runtime use each other only for development targets. Neither needs the other as a production dependency.
 
 ## Vector execution
 

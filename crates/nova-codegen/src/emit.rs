@@ -205,6 +205,8 @@ if rust.len()>self.config.limits.source{return Err(Error::Budget("source"))}
                 let data = a.data();
                 if loops.is_some() {
                     line!("        let x{j}={data};")
+                } else if let (Mode::Calls, Place::Input(i)) = (self.config.mode, &a.place) {
+                    line!("        let x{j}=View::from(input[{i}]);")
                 } else {
                     line!("        let x{j}=View::new(&{:?},{data})?;", a.shape)
                 }

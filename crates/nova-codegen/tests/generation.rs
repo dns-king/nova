@@ -48,6 +48,64 @@ fn deterministic() -> Test {
     Ok(())
 }
 #[test]
+fn calls_reuse_only_bound_input_views() -> Test {
+    let mut g = Graph::new();
+    let x = g.input("x", &[2, 2])?;
+    let bias = g.constant(Tensor::ones(&[2])?)?;
+    let product = g.matmul(x, x)?;
+    let y = g.add(product, bias)?;
+    let plan = g.compile(&[y])?;
+    let memory = MemoryPlan::new(&plan, Strategy::BestFit)?;
+
+    let calls = Generator::default().lower(&memory)?.emit()?;
+    let (_, body) = calls
+        .rust()
+        .split_once("wire::bind(&INPUTS,args)?")
+        .unwrap();
+    assert_eq!(body.matches("View::from(input[0])").count(), 2);
+    assert!(body.contains("View::new(&[2, 2],&ws.buffer_"));
+    assert!(body.contains("View::new(&[2],ws.constants[0].data())?"));
+    assert_eq!(body.matches("Dest::new(").count(), 2);
+
+    // Matmul falls back to a checked kernel even when the add is inlined.
+    let loops = Generator {
+        mode: Mode::Loops,
+        ..Default::default()
+    }
+    .lower(&memory)?
+    .emit()?;
+    assert_eq!(
+        loops
+            .rust()
+            .matches("View::new(&[2, 2],input[0].data())?")
+            .count(),
+        2
+    );
+    assert!(loops.rust().contains("for i in 0..4"));
+    Ok(())
+}
+
+#[test]
+fn binding_reports_the_first_invalid_argument() -> Test {
+    let spec = [("x", &[2, 2][..]), ("y", &[2, 2][..])];
+    let valid = Tensor::ones(&[2, 2])?;
+    let flat = Tensor::ones(&[4])?;
+    assert!(matches!(
+        wire::bind(&spec, &[("x", &valid), ("x", &flat), ("unknown", &flat)]),
+        Err(wire::Error::Shape(0))
+    ));
+    assert!(matches!(
+        wire::bind(&spec, &[("y", &valid), ("y", &valid), ("x", &flat)]),
+        Err(wire::Error::Duplicate(1))
+    ));
+    assert!(matches!(
+        wire::bind(&spec, &[("unknown", &flat), ("x", &flat)]),
+        Err(wire::Error::Unexpected)
+    ));
+    Ok(())
+}
+
+#[test]
 fn budgets_and_kernel() -> Test {
     for limits in [
         Limits {

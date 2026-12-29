@@ -1,0 +1,61 @@
+#![forbid(unsafe_code)]
+use native_model::{alias,wire};
+#[cfg(not(feature="heap"))]
+use native_model::{model,loops};
+#[cfg(not(feature="heap"))]
+use nova_core::Tensor;
+use std::hint::black_box;
+#[cfg(not(feature="heap"))]
+use std::time::Instant;
+#[cfg(feature="heap")]
+#[global_allocator]
+static ALLOC:&stats_alloc::StatsAlloc<std::alloc::System>=&stats_alloc::INSTRUMENTED_SYSTEM;
+#[cfg(feature="heap")]
+fn report<T>(label:&str,f:impl FnOnce()->T){
+    let r=stats_alloc::Region::new(ALLOC);
+    drop(black_box(f()));
+    let delta=r.change();
+    assert_eq!(delta.bytes_allocated,delta.bytes_deallocated);
+    println!("{label} {} {}",delta.allocations,delta.bytes_allocated);
+}
+#[cfg(not(feature="heap"))]
+fn time<T>(mut f:impl FnMut()->T)->f64{
+    let start=Instant::now();
+    for _ in 0..128{drop(black_box(f()));}
+    start.elapsed().as_secs_f64()*1e6/128.
+}
+fn main(){
+    let mut ws=alias::Workspace::new().unwrap();
+    let mut out=alias::execute(&[],&mut ws).unwrap();
+    out[0].data_mut()[0]=42.;
+    assert_eq!(out[1].data()[0].to_bits(),(-0f32).to_bits());
+    #[cfg(feature="heap")]
+    {
+        report("constant-init",alias::Workspace::new);
+        report("owned-returns",||alias::execute(&[],&mut ws).unwrap());
+        report("one-copy",||wire::copy(&out[1]).unwrap());
+        return
+    }
+    #[cfg(not(feature="heap"))]
+    {
+        let session:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+        let mut rng=42u32;
+        let mut make=|dims:&[usize]|Tensor::from_fn(dims,|_|{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            (rng>>8) as f32/8388608.-1.
+        }).unwrap();
+        let x=make(&[1,64]);let b=make(&[64]);
+        let args=[("x",&x),("b",&b)];
+        let mut a=model::Workspace::new().unwrap();
+        let mut z=loops::Workspace::new().unwrap();
+        let mut left=||model::execute(black_box(&args),&mut a).unwrap();
+        let mut right=||loops::execute(black_box(&args),&mut z).unwrap();
+        for _ in 0..3{assert_eq!(left(),right())}
+        for i in 0..12{
+            let (l,r)=if (session+i)%2==0{(time(&mut left),time(&mut right))}
+            else{let r=time(&mut right);(time(&mut left),r)};
+            println!("pair {session} {l} {r}");
+        }
+        println!("copy-us {}",time(||wire::copy(black_box(&out[1])).unwrap()));
+    }
+}

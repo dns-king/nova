@@ -17,6 +17,24 @@ combined kernels selected in a separate screening run. Bars show means from
 four sessions with unrestricted CPU affinity. See the [paired confidence intervals](docs/simd-results.md#ffn)
 and [experimental setup](docs/simd-benchmarks.md).
 
+## Ahead-of-time compilation
+
+The optional [Rust-source backend](docs/code-generation.md) lowers logical or
+fused schedules with validated static storage into callable Rust and native
+executables. Choose direct numerical calls or specialized element-wise loops.
+All seven primitives and nine fusion patterns are supported. Compile explicitly
+with the local stable Rust toolchain. Runtime inputs remain replaceable.
+
+~~~powershell
+cargo run --offline --release -p nova-codegen --example emit
+cargo run --offline --release -p nova-codegen --example compile_ffn
+~~~
+
+The examples write under ignored `target/nova-aot`. Generated executables
+need compatible CPUs and operating systems. See [artifact formats and cache
+checks](docs/native-artifacts.md) and [compilation and execution measurements](docs/codegen-benchmarks.md).
+The existing interpreter remains the default.
+
 ## Operator fusion
 
 Explicit [physical schedules](docs/operator-fusion.md) combine Add with ReLU,

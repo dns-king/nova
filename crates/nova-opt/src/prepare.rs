@@ -59,6 +59,10 @@ impl Prepared {
     pub fn plan(&self) -> &ExecutionPlan {
         &self.plan
     }
+    /// First external occurrence of each result, or empty for identity order.
+    pub fn first_occurrences(&self) -> &[usize] {
+        &self.first
+    }
     /// Selection outcome.
     pub fn decision(&self) -> Decision {
         self.decision

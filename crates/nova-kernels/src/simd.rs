@@ -98,6 +98,11 @@ impl std::fmt::Display for UnsupportedMicro {
 }
 impl std::error::Error for UnsupportedMicro {}
 impl Micro {
+    /// Logical lane width, row count and column count for static specialization.
+    pub fn dimensions(self) -> (Width, usize, usize) {
+        (self.width, self.rows, self.cols)
+    }
+
     /// Select a bounded, compile-time specialized accumulator layout.
     pub fn new(width: Width, rows: usize, cols: usize) -> Result<Self, UnsupportedMicro> {
         if !matches!(rows, 1 | 2 | 4) || !matches!(cols, 8 | 16) {

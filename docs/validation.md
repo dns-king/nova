@@ -138,3 +138,38 @@ Independent Python validation covers the original reference paths.
 cargo test --offline --locked --release -p nova-runtime --test fusion -- --include-ignored --nocapture
 cargo test --offline --locked --release -p nova-kernels --test epilogues
 ~~~
+
+## Native generation
+
+[Source and deployment checks](../crates/nova-codegen/tests/generation.rs)
+exercise deterministic regeneration, graph-local identity, literal escaping,
+fixed shape broadcasting, signed zero and nonfinite data, binding errors, budgets,
+incompatible epilogues, alias restoration, moved executables and modified cache files.
+The deployment test needs a local toolchain and is opt-in.
+
+The [batched differential](../crates/nova-codegen/examples/validate_native.rs)
+uses seeds 0 through 1039 with the existing LCG convention. It validates two
+emissions per mode against each other, and compares reference, ordinary workspace
+and selected workspace execution. The first 100 distinct graphs compile together
+as 200 modules with independent program storage. Coverage includes all seven
+primitives and all six stateless products. Accepted groups on compiled graphs
+were ten per pattern except MulAdd, which had six after optimizer sharing.
+Each module checks exact shape and element parity, invalid bindings, independent
+workspaces, retained outputs and backing storage stability. Reproduction inputs,
+expected outputs, sources, settings and schedules remain in the local batch
+directory. Mismatches include a flat index and both bit patterns.
+
+The native external comparison reads actual executable output files. NumPy
+2.4.4 and PyTorch 2.11.0+cpu each passed 29 generic outputs including individual
+primitives, a constant affine parameter, odd shapes and small and full FFNs.
+Each also passed four AVX2 outputs. Maximum absolute errors were 3.58e-6
+generic and below 3e-6 AVX2. The tolerance remains 1e-5 + 1e-4 × abs(reference).
+These checks complement exact internal comparisons.
+
+~~~powershell
+cargo test --offline --release --locked -p nova-codegen -- --include-ignored
+cargo run --offline --release -p nova-codegen --example validate_native
+~~~
+
+See the [capture commands](codegen-benchmarks.md) to reproduce independent
+validation and generated code inspection.

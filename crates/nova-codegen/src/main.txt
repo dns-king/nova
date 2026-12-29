@@ -1,0 +1,22 @@
+#![forbid(unsafe_code)]
+use native_model::{model,wire};
+use std::{fs::File,io::BufWriter,time::Instant};
+fn main()->Result<(),Box<dyn std::error::Error>>{
+    let mut args=std::env::args_os().skip(1);
+    let start=Instant::now();
+    let input=wire::read(File::open(args.next().ok_or("expected input path")?)?)?;
+    let output=args.next().ok_or("expected output path")?;
+    let inputs=input.iter().map(|(k,t)|(k.as_str(),t)).collect::<Vec<_>>();
+    let load=start.elapsed();
+    let start=Instant::now();
+    let mut ws=model::Workspace::new()?;
+    let init=start.elapsed();
+    let start=Instant::now();
+    let result=model::execute(&inputs,&mut ws)?;
+    let first=start.elapsed();
+    let names=(0..result.len()).map(|i|i.to_string()).collect::<Vec<_>>();
+    let values=names.iter().zip(&result).map(|(n,t)|(n.as_str(),t)).collect::<Vec<_>>();
+    wire::write(BufWriter::new(File::create(output)?),&values)?;
+    println!("{} {} {}",load.as_nanos(),init.as_nanos(),first.as_nanos());
+    Ok(())
+}

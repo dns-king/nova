@@ -33,3 +33,12 @@ nova-memory depends on nova-core, nova-ir and nova-fusion. The latter defines th
 ## Vector execution
 
 nova-kernels uses wide through a private fixed-width lane interface. Kernel::Vector, Register and Hierarchical are explicit stateless choices for allocating and workspace execution. PackedRhs::register_into uses the snapshot's own panel order and widths. The selection does not affect constant folding, IR or memory planning. See [SIMD kernels](simd-kernels.md) for storage and arithmetic rules and [build modes](cpu-features.md) for portability. Code matching Kernel exhaustively must handle the three added variants.
+
+## Optional ahead-of-time execution
+
+[nova-codegen](code-generation.md) takes a validated memory plan over either
+sealed schedule implementation. It resolves physical edges and storage once.
+The compiler driver is separate from source emission. Neither runtime nor IR
+depends on the backend. Generated deployment packages depend on core, reference,
+kernels and SHA-256 for constant verification. They have no graph or optimizer
+dependency. See [local compilation](native-artifacts.md).

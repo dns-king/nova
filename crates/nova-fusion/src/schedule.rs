@@ -26,6 +26,14 @@ pub trait Schedule: private::Sealed {
     fn outputs(&self) -> &[NodeId] {
         self.logical().outputs()
     }
+    /// Original definitions for a grouped step, empty for logical schedules.
+    fn origins(&self, _: SlotId) -> &[NodeId] {
+        &[]
+    }
+    /// Physical selection policy, if applicable.
+    fn selection(&self) -> Option<Config> {
+        None
+    }
     /// Whether final-store support is required.
     fn requires_epilogue(&self) -> bool {
         false
@@ -155,6 +163,12 @@ impl Physical<'_> {
 }
 impl private::Sealed for Physical<'_> {}
 impl Schedule for Physical<'_> {
+    fn origins(&self, s: SlotId) -> &[NodeId] {
+        self.provenance(s)
+    }
+    fn selection(&self) -> Option<Config> {
+        Some(self.config())
+    }
     fn logical(&self) -> &ExecutionPlan {
         self.plan
     }

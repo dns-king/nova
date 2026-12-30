@@ -188,7 +188,7 @@ pub fn median(x: &[u64]) -> Option<f64> {
     let n = x.len();
     (n > 0).then(|| (x[n / 2] as f64 + x[(n - 1) / 2] as f64) / 2.)
 }
-fn ranking(cfg: Settings, hist: &[Trial], round: usize) -> Vec<usize> {
+pub(crate) fn ranking(cfg: Settings, hist: &[Trial], round: usize) -> Vec<usize> {
     let mut v: Vec<_> = hist
         .iter()
         .filter(|t| t.query.round == round && t.error.is_none())

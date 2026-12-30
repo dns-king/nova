@@ -41,6 +41,15 @@ The default budget permits eight distinct candidates and 40 timed calls,
 including confirmation. Search costs can outweigh small inference savings.
 See [independent evaluations and limitations](docs/tuning-benchmarks.md).
 
+Two [optional confirmation rules](docs/selection-reliability.md) use paired
+medians or compare two finalists. Across five processes on one CPU, Guided
+search found a schedule within 5% of the measured minimum in 86/105 cases.
+The default selected one in 23/105 and two-stage confirmation in 24/105.
+Two-stage reduced mean regret from 55.01% to 50.32%, with substantial
+uncertainty about the advantage. The default remains unchanged.
+
+![Guided discovery and selection within 5%](docs/selection-guided.svg)
+
 ## Parallel CPU execution
 
 Graph execution defaults to one thread. To reuse a dedicated pool across calls,

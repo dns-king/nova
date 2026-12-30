@@ -128,7 +128,7 @@ match bitwise, including signed zero and infinities. Each NaN must match
 another NaN. Validation precedes warmup. The timed region includes the
 workspace call and owned-output drop. No tracing or oracle runs inside it.
 
-Only the highest ranked challenger faces the control on a new input seed.
+By default only the highest ranked challenger faces the control on a new input seed.
 Eight paired calls per arm alternate starting order. Acceptance requires
 more than 3% improvement in each order's mean score and in at least 75%
 of pairs. The threshold is configurable in basis points. A control finalist
@@ -137,6 +137,11 @@ without a statistical confidence guarantee. Setup, validation or timing
 failure at confirmation returns an error. A caller may explicitly prepare
 the validated control after checking the error. Failed or incomplete
 records cannot supply a selection.
+
+For [optional paired median and two-finalist rules](selection-reliability.md),
+use `tune_with_policy` and `load_with_policy` with the same trailing
+`SelectionPolicy`. Version 2 records store phase evidence and replay
+the decision before reuse. Earlier records return `Error::Stale`.
 
 ## Local records and deployment
 

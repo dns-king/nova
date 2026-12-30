@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" role="img">
+<title>Guided search. Success within 5% of the measured minimum, 105 decisions per policy</title>
+<rect width="760" height="310" rx="12" fill="#10253b"/>
+<g font-family="system-ui,sans-serif" fill="white" font-size="15">
+<text x="24" y="35" font-size="20">Guided search · within 5% of the measured minimum</text>
+<text x="24" y="61">21 workloads × 5 processes · 40 timed calls per decision</text>
+<path d="M206.0 83v180" stroke="#3c5267"/>
+<text x="206.0" y="285" text-anchor="middle">0%</text>
+<path d="M298.0 83v180" stroke="#3c5267"/>
+<text x="298.0" y="285" text-anchor="middle">20%</text>
+<path d="M390.0 83v180" stroke="#3c5267"/>
+<text x="390.0" y="285" text-anchor="middle">40%</text>
+<path d="M482.0 83v180" stroke="#3c5267"/>
+<text x="482.0" y="285" text-anchor="middle">60%</text>
+<path d="M574.0 83v180" stroke="#3c5267"/>
+<text x="574.0" y="285" text-anchor="middle">80%</text>
+<path d="M666.0 83v180" stroke="#3c5267"/>
+<text x="666.0" y="285" text-anchor="middle">100%</text>
+<text x="24" y="111">Discovered</text>
+<rect x="206" y="94" width="376.76" height="23" fill="#f6c46c"/>
+<text x="592.76" y="111">86/105</text>
+<text x="24" y="155">LegacyPaired</text>
+<rect x="206" y="138" width="100.76" height="23" fill="#64dac8"/>
+<text x="316.76" y="155">23/105</text>
+<text x="24" y="199">RobustPaired</text>
+<rect x="206" y="182" width="100.76" height="23" fill="#64dac8"/>
+<text x="316.76" y="199">23/105</text>
+<text x="24" y="243">TwoStageFinalists</text>
+<rect x="206" y="226" width="105.14" height="23" fill="#64dac8"/>
+<text x="321.14" y="243">24/105</text>
+</g></svg>

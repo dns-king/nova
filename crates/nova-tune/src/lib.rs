@@ -12,6 +12,8 @@ mod live;
 pub mod model;
 mod record;
 mod search;
+mod selection;
+pub use selection::*;
 mod space;
 pub use live::*;
 pub use record::*;
@@ -40,6 +42,8 @@ pub enum Error {
     Stale,
     /// Session identity mismatch.
     Incompatible,
+    /// Confirmation began without a durable result.
+    Interrupted,
     /// Filesystem operation failed.
     Io,
 }

@@ -142,6 +142,9 @@ impl Confirmation {
         {
             return false;
         }
+        self.legacy_decision(cfg) == Decision::Accepted
+    }
+    pub(crate) fn legacy_decision(&self, cfg: Settings) -> Decision {
         let mut wins = [0; 2];
         let mut totals = [[0.; 2]; 2];
         let factor = 1. - cfg.improvement_bp as f64 / 10000.;
@@ -152,8 +155,16 @@ impl Confirmation {
                 *s += x
             }
         }
-        wins.iter().sum::<usize>() * 4 >= 3 * self.times.len()
-            && totals.iter().all(|v| v[1] < v[0] * factor)
+        let pass = totals.map(|v| v[1] < v[0] * factor);
+        if pass[0] != pass[1] {
+            Decision::OrderDisagreement
+        } else if wins.iter().sum::<usize>() * 4 < 3 * self.times.len() {
+            Decision::InsufficientWins
+        } else if pass[0] {
+            Decision::Accepted
+        } else {
+            Decision::InsufficientImprovement
+        }
     }
 }
 /// Versioned experiment state. A completed record includes a fresh confirmation.
@@ -183,6 +194,12 @@ pub struct Record {
     pub session: usize,
     /// None while screening.
     pub confirmation: Option<Confirmation>,
+    /// Explicit confirmation rule.
+    #[serde(default)]
+    pub policy: SelectionPolicy,
+    /// Selection and cost diagnostics.
+    #[serde(default)]
+    pub trace: Trace,
     /// Unfinished confirmation or admission failure.
     pub stopped: Option<Error>,
 }
@@ -190,7 +207,9 @@ impl Record {
     /// Apply only a confirmed winner. Incomplete sessions cannot be used.
     pub fn selected(&self) -> Result<Candidate> {
         let c = self.confirmation.as_ref().ok_or(Error::Incompatible)?;
-        let id = if c.accepts(self.settings) { c.id } else { 0 };
+        self.validate_trace()?;
+        let id = self.trace.selected.ok_or(Error::Corrupt)?;
+        debug_assert!(id == 0 || id == c.id);
         self.space
             .valid
             .get(id)
@@ -208,12 +227,86 @@ pub fn tune(
     path: Option<&Path>,
     pause: Option<usize>,
 ) -> Result<Record> {
+    tune_with_policy(
+        w,
+        h,
+        cfg,
+        requests,
+        path,
+        pause,
+        SelectionPolicy::LegacyPaired,
+    )
+}
+/// Explicit opt-in selection with the same checkpoint semantics as tune.
+pub fn tune_with_policy(
+    w: Workload,
+    h: &Hardware,
+    cfg: Settings,
+    requests: &[Candidate],
+    path: Option<&Path>,
+    pause: Option<usize>,
+    policy: SelectionPolicy,
+) -> Result<Record> {
+    let mut state = screen_impl(w, h, cfg, requests, path, pause, policy)?;
+    if state.confirmation.is_some() || pause.is_some_and(|n| state.trials.len() >= n) {
+        return Ok(state);
+    }
     let start = Instant::now();
-    cfg.check()?;
+    if let Some(p) = path {
+        state.stopped = Some(Error::Interrupted);
+        state.save(p)?;
+        state.stopped = None;
+    }
+    state.finish(start);
+    if let Some(p) = path {
+        state.save(p)?
+    }
+    if let Some(e) = state.stopped {
+        return Err(e);
+    }
+    Ok(state)
+}
+/// Frozen screen for matched experiments. Each branch consumes its own reserve.
+pub struct Frozen(Record);
+/// Collect a screening trace without access to evaluation data.
+pub fn screen(w: Workload, h: &Hardware, cfg: Settings, requests: &[Candidate]) -> Result<Frozen> {
+    screen_impl(
+        w,
+        h,
+        cfg,
+        requests,
+        None,
+        None,
+        SelectionPolicy::LegacyPaired,
+    )
+    .map(Frozen)
+}
+impl Frozen {
+    /// Return even a terminal record for failure accounting.
+    pub fn confirm(&self, policy: SelectionPolicy) -> Result<Record> {
+        policy.check(self.0.settings)?;
+        let start = Instant::now();
+        let mut r = self.0.clone();
+        r.policy = policy;
+        r.finish(start);
+        Ok(r)
+    }
+}
+fn screen_impl(
+    w: Workload,
+    h: &Hardware,
+    cfg: Settings,
+    requests: &[Candidate],
+    path: Option<&Path>,
+    pause: Option<usize>,
+    policy: SelectionPolicy,
+) -> Result<Record> {
+    let start = Instant::now();
+    policy.check(cfg)?;
     let b = cfg.budget;
     let duration = b.millis * 1_000_000;
     let mut state = if let Some(p) = path.filter(|p| p.exists()) {
-        let mut r = load(p, w, h, cfg, requests)?;
+        let mut r = load_with_policy(p, w, h, cfg, requests, policy)?;
         if r.confirmation.is_some() {
             return Ok(r);
         }
@@ -224,6 +317,9 @@ pub fn tune(
         }
         if let Some(reason) = r.trials.first().and_then(|t| t.error) {
             return Err(reason);
+        }
+        if r.session >= 10000 {
+            return Err(Error::Limit);
         }
         r.session += 1;
         r
@@ -236,7 +332,9 @@ pub fn tune(
             Some(start + Duration::from_nanos(duration)),
         )?;
         Record {
-            version: 1,
+            version: 2,
+            policy,
+            trace: Trace::default(),
             implementation: env!("TUNE_ID").into(),
             hardware: h.clone(),
             workload: w,
@@ -317,52 +415,103 @@ pub fn tune(
         save(&mut state)?;
         return Err(Error::Deadline);
     }
-    let id = finalist(cfg, &state.trials);
-    let mut pair = Confirmation {
-        id,
-        setup: [0; 2],
-        times: vec![],
-        first: (cfg.seed % 2) as usize,
-    };
-    let mut confirm = || {
+
+    state.elapsed = prior.saturating_add(ns(start));
+    Ok(state)
+}
+impl Record {
+    /// Replay a complete single-challenger trace without any additional calls.
+    pub fn robust_replay(&self) -> Result<Self> {
+        self.selected()?;
+        if self.policy != SelectionPolicy::LegacyPaired {
+            return Err(Error::Incompatible);
+        }
+        let mut r = self.clone();
+        r.policy = SelectionPolicy::RobustPaired;
+        r.resolve()?;
+        Ok(r)
+    }
+    fn resolve(&mut self) -> Result<()> {
+        let (decision, id) = self.reconstruct()?;
+        self.trace.decision = Some(decision);
+        self.trace.selected = Some(id);
+        Ok(())
+    }
+    fn finish(&mut self, start: Instant) {
+        let end = start
+            + Duration::from_nanos(
+                (self.settings.budget.millis * 1_000_000).saturating_sub(self.elapsed),
+            );
+        let before = self.warm;
+        self.stopped = self.measure(end).and_then(|()| self.resolve()).err();
+        self.trace.warm = self.warm - before;
+        self.trace.elapsed = ns(start);
+        self.elapsed = self.elapsed.saturating_add(self.trace.elapsed);
+    }
+    fn measure(&mut self, end: Instant) -> Result<()> {
+        let cfg = self.settings;
+        let b = cfg.budget;
+        let ids = nominations(cfg, &self.trials, self.policy)?;
+        self.trace.finalists = ids.clone();
+        let first = (cfg.seed % 2) as usize;
         admit(end)?;
         let now = Instant::now();
-        let other = Fixture::new(w, (cfg.seed as u32).wrapping_add(43).max(43))?;
-        state.oracle += ns(now);
+        let other = Fixture::new(self.workload, (cfg.seed as u32).wrapping_add(43).max(43))?;
+        self.oracle += ns(now);
         admit(end)?;
-        other.prepared(state.space.valid[0].candidate, b, |base, a| {
-            admit(end)?;
-            verify(&other.expected, &a()?)?;
-            admit(end)?;
-            other.prepared(state.space.valid[id].candidate, b, |alt, z| {
-                pair.setup = [base, alt];
+        other.prepared(self.space.valid[0].candidate, b, |base, a| {
+            self.trace.setup = base;
+            check_arm(&other, a, end, &mut self.trace.validation)?;
+            let mut phase = |id: usize, count: usize, pre: bool, trace: &mut Trace| {
+                let mut pair = Confirmation {
+                    id,
+                    first,
+                    setup: [base, 0],
+                    times: vec![],
+                };
                 admit(end)?;
-                verify(&other.expected, &z()?)?;
-                warm(a, end, &mut state.warm, b)?;
-                warm(z, end, &mut state.warm, b)?;
-                for i in 0..b.pairs {
-                    let row = if (i + pair.first).is_multiple_of(2) {
-                        [call(a, end)?, call(z, end)?]
-                    } else {
-                        let y = call(z, end)?;
-                        [call(a, end)?, y]
-                    };
-                    pair.times.push(row)
+                let began = Instant::now();
+                let result = other.prepared(self.space.valid[id].candidate, b, |alt, z| {
+                    trace.setup += alt;
+                    pair.setup[1] = alt;
+                    check_arm(&other, z, end, &mut trace.validation)?;
+                    warm(a, end, &mut self.warm, b)?;
+                    warm(z, end, &mut self.warm, b)?;
+                    collect_pairs(&mut pair, trace, count, a, z, || admit(end))
+                });
+                if pre {
+                    trace.preliminary_ns += ns(began);
+                    trace.preliminary.push(pair)
+                } else if result.is_ok() {
+                    self.confirmation = Some(pair)
+                } else {
+                    trace.partial = Some(pair)
                 }
-                Ok(())
-            })
+                result
+            };
+            if ids.len() == 2 {
+                for id in [ids[first], ids[1 - first]] {
+                    phase(id, 2, true, &mut self.trace)?
+                }
+                let winner = runoff(cfg, &self.trace.preliminary)?;
+                phase(winner, 4, false, &mut self.trace)
+            } else {
+                phase(ids[0], b.pairs, false, &mut self.trace)
+            }
         })
-    };
-    match confirm() {
-        Ok(()) => state.confirmation = Some(pair),
-        Err(e) => {
-            state.stopped = Some(e);
-            save(&mut state)?;
-            return Err(e);
-        }
     }
-    save(&mut state)?;
-    Ok(state)
+}
+fn check_arm(
+    f: &Fixture,
+    run: &mut dyn FnMut() -> Result<Vec<Tensor>>,
+    end: Instant,
+    cost: &mut u64,
+) -> Result<()> {
+    admit(end)?;
+    let now = Instant::now();
+    let result = run().and_then(|out| verify(&f.expected, &out));
+    *cost += ns(now);
+    result
 }
 impl Record {
     /// Lower the selected interpreted schedule for explicit, separately budgeted compilation.
@@ -384,4 +533,72 @@ impl Record {
         }
         .map_err(invalid)
     }
+}
+
+fn collect_pairs(
+    pair: &mut Confirmation,
+    trace: &mut Trace,
+    count: usize,
+    a: &mut dyn FnMut() -> Result<Vec<Tensor>>,
+    z: &mut dyn FnMut() -> Result<Vec<Tensor>>,
+    mut admission: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    let first = pair.first;
+    for i in 0..count {
+        let mut row = [0; 2];
+        for arm in [(i + first) % 2, 1 - (i + first) % 2] {
+            admission()?;
+            trace.calls = trace.calls.checked_add(1).ok_or(Error::Limit)?;
+            let now = Instant::now();
+            drop(black_box(if arm == 0 { a()? } else { z()? }));
+            row[arm] = ns(now);
+            if arm == (i + first) % 2 {
+                trace.orphan = Some(row[arm])
+            }
+        }
+        trace.orphan = None;
+        pair.times.push(row);
+    }
+    Ok(())
+}
+#[cfg(test)]
+#[test]
+fn partial_phase_deadlines_and_warm_cap() {
+    for count in [2, 4, 8] {
+        let mut pair = Confirmation {
+            id: 1,
+            first: 1,
+            setup: [1; 2],
+            times: vec![],
+        };
+        let mut trace = Trace::default();
+        let mut remaining = 2 * count;
+        assert_eq!(
+            collect_pairs(
+                &mut pair,
+                &mut trace,
+                count,
+                &mut || Ok(vec![]),
+                &mut || Ok(vec![]),
+                || {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        Err(Error::Deadline)
+                    } else {
+                        Ok(())
+                    }
+                }
+            ),
+            Err(Error::Deadline)
+        );
+        assert_eq!(trace.calls, 2 * count - 1);
+        assert!(trace.orphan.is_some());
+        assert_eq!(pair.times.len(), count - 1);
+    }
+    let b = Budget::default();
+    let mut spent = b.warm_ms * 1_000_000;
+    assert_eq!(
+        warm(&mut || panic!(), Instant::now(), &mut spent, b),
+        Err(Error::Limit)
+    );
 }

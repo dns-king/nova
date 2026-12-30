@@ -116,11 +116,61 @@ pub fn project(
         out.into_slice(&[m, n])?,
         dims,
         cache,
-        false,
+        super::simd::Layout::Standard(false),
         Some(Finish {
             bias: bias.data(),
             post,
         }),
     );
+    Ok(())
+}
+
+/// One contiguous output span of a single-row projection. The RHS retains
+/// its full row stride. Optional bias and residual views cover the full output.
+pub fn columns(
+    micro: Micro,
+    cache: Option<(Tile, Order)>,
+    a: View,
+    b: View,
+    start: usize,
+    out: &mut [f32],
+    epilogue: Option<(View, Post)>,
+) -> Result<()> {
+    let [m, k, n] = shape::matmul(a.shape(), b.shape())?;
+    if m != 1 {
+        return Err(Error::ShapeMismatch("rows", vec![1], vec![m]));
+    }
+    let width = out.len();
+    if width == 0 || start >= n || width > n - start {
+        return Err(Error::IndexOutOfBounds(1, start.saturating_add(width), n));
+    }
+    let dims = [1, k, width];
+    let rhs = &b.data()[start..];
+    let layout = super::simd::Layout::Columns(n);
+    if let Some((bias, post)) = epilogue {
+        if bias.shape() != [n] {
+            return Err(Error::ShapeMismatch("bias", vec![n], bias.shape().into()));
+        }
+        let shape = [1, width];
+        let post = if let Post::Residual(r) = post {
+            if r.shape() != [1, n] {
+                return Err(Error::ShapeMismatch(
+                    "residual",
+                    vec![1, n],
+                    r.shape().into(),
+                ));
+            }
+            Post::Residual(View::new(&shape, &r.data()[start..start + width])?)
+        } else {
+            post
+        };
+        let finish = Finish {
+            bias: &bias.data()[start..start + width],
+            post,
+        };
+        micro.compute::<true>((a.data(), rhs), out, dims, cache, layout, Some(finish));
+    } else {
+        micro.compute::<false>((a.data(), rhs), out, dims, cache, layout, None);
+    }
     Ok(())
 }

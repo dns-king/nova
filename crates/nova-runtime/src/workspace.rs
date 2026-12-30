@@ -58,12 +58,71 @@ impl<'a, P: Schedule> Workspace<'a, P> {
     }
 }
 impl GraphExecutor {
+    pub(crate) fn dispatch_into<'a>(
+        &self,
+        pattern: Option<nova_fusion::Pattern>,
+        n: &Node,
+        arg: impl Fn(usize) -> Result<View<'a>, Error>,
+        dst: Dest,
+    ) -> Result<(), Error> {
+        if let Some(p) = pattern {
+            return self.fused(p, n, arg, dst);
+        }
+        let error = |e| Error::Execution(n.id(), n.operation().name(), e);
+        macro_rules! call {
+       ($op:ident,$($x:expr),+) => {match &self.parallel{
+        Some(pool)=>pool.$op($($x),+,dst),
+        None=>ops::$op($($x),+,dst),
+       }}
+     }
+        match n.operation() {
+            Operation::Add => call!(add_into, arg(0)?, arg(1)?),
+            Operation::Mul => call!(mul_into, arg(0)?, arg(1)?),
+            Operation::MatMul => match &self.parallel {
+                Some(pool) => pool.matmul(self.kernel, arg(0)?, arg(1)?, dst),
+                None => self.kernel.into_dest(arg(0)?, arg(1)?, dst),
+            },
+            Operation::Relu => call!(relu_into, arg(0)?),
+            Operation::Gelu => call!(gelu_into, arg(0)?),
+            Operation::Softmax(axis) => call!(softmax_into, arg(0)?, *axis),
+            Operation::LayerNorm(e) => call!(layer_norm_into, arg(0)?, arg(1)?, arg(2)?, *e),
+            _ => return Err(Error::Unavailable(n.id())),
+        }
+        .map_err(error)
+    }
+
     /// Run the fixed schedule using exclusive scratch and return independently owned outputs.
     pub fn run_with_workspace<'a, P: Schedule>(
         &self,
         memory: &MemoryPlan<'_, P>,
         ws: &mut Workspace<'_, P>,
         bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
+    ) -> Result<Vec<Tensor>, Error> {
+        self.run_observed::<false, _, _>(memory, ws, bindings, |_, _, _| {})
+    }
+
+    /// Record completed physical dispatches for a separate diagnostic run.
+    /// Durations exclude output allocation and binding. The ordinary path has no timer.
+    pub fn profile_workspace<'a, P: Schedule>(
+        &self,
+        memory: &MemoryPlan<'_, P>,
+        ws: &mut Workspace<'_, P>,
+        bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
+        observe: impl FnMut(&Node, Option<nova_fusion::Pattern>, std::time::Duration),
+    ) -> Result<Vec<Tensor>, Error> {
+        self.run_observed::<true, _, _>(memory, ws, bindings, observe)
+    }
+    fn run_observed<
+        'a,
+        const PROFILE: bool,
+        P: Schedule,
+        F: FnMut(&Node, Option<nova_fusion::Pattern>, std::time::Duration),
+    >(
+        &self,
+        memory: &MemoryPlan<'_, P>,
+        ws: &mut Workspace<'_, P>,
+        bindings: impl IntoIterator<Item = (&'a str, &'a Tensor)>,
+        mut observe: F,
     ) -> Result<Vec<Tensor>, Error> {
         if !std::ptr::eq(memory, ws.memory) {
             return Err(Error::WorkspaceMismatch);
@@ -101,7 +160,7 @@ impl GraphExecutor {
         for (slot, n, args) in p.steps() {
             let e = entries[slot.index()];
             let error = |err| Error::Execution(n.id(), n.operation().name(), err);
-            let dispatch = |buffers: &[Vec<f32>], out: &mut [f32]| -> Result<(), Error> {
+            let mut dispatch = |buffers: &[Vec<f32>], out: &mut [f32]| -> Result<(), Error> {
                 let arg = |i: usize| -> Result<View<'_>, Error> {
                     let j = args[i].index();
                     let entry = entries[j];
@@ -122,22 +181,13 @@ impl GraphExecutor {
                     }
                 };
                 let dst = Dest::new(n.shape(), out).map_err(error)?;
-                if let Some(pattern) = p.pattern(slot) {
-                    return self.fused(pattern, n, arg, dst);
+                let pattern = p.pattern(slot);
+                let start = PROFILE.then(std::time::Instant::now);
+                self.dispatch_into(pattern, n, arg, dst)?;
+                if let Some(start) = start {
+                    observe(n, pattern, start.elapsed())
                 }
-                match n.operation() {
-                    Operation::Add => ops::add_into(arg(0)?, arg(1)?, dst),
-                    Operation::Mul => ops::mul_into(arg(0)?, arg(1)?, dst),
-                    Operation::MatMul => self.kernel.into_dest(arg(0)?, arg(1)?, dst),
-                    Operation::Relu => ops::relu_into(arg(0)?, dst),
-                    Operation::Gelu => ops::gelu_into(arg(0)?, dst),
-                    Operation::Softmax(axis) => ops::softmax_into(arg(0)?, *axis, dst),
-                    Operation::LayerNorm(eps) => {
-                        ops::layer_norm_into(arg(0)?, arg(1)?, arg(2)?, *eps, dst)
-                    }
-                    _ => return Err(Error::Unavailable(n.id())),
-                }
-                .map_err(error)
+                Ok(())
             };
             match e.storage {
                 Storage::Input | Storage::Constant => continue,
@@ -181,6 +231,84 @@ mod tests {
     use nova_ir::Graph;
     use nova_memory::Strategy;
     type Test = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn concurrent_pool_reuse() -> Test {
+        use nova_kernels::{Kernel, Micro, Width};
+        use nova_parallel::{Config, Context};
+        let config = Config {
+            workers: 4,
+            strategy: nova_parallel::Strategy::Dynamic,
+            grain: 2,
+            minimum_work: 0,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(
+            Context::new(Config {
+                workers: 0,
+                ..config
+            })
+            .is_err()
+        );
+        let pool = Context::new(config)?.instrument();
+        for id in 0..4 {
+            let tx = tx.clone();
+            let ctx = pool.clone();
+            std::thread::spawn(move || {
+                let e = GraphExecutor::with_parallel(
+                    Kernel::Register(Micro::new(Width::Four, 2, 8).unwrap()),
+                    ctx,
+                );
+                let mut g = Graph::new();
+                let x = g.input("x", &[9, 9]).unwrap();
+                let b = g.constant(Tensor::ones(&[9]).unwrap()).unwrap();
+                let a = g.matmul(x, x).unwrap();
+                let y = g.add(a, b).unwrap();
+                let h = g.gelu(y).unwrap();
+                let z = g.mul(h, x).unwrap();
+                let p = g.compile(&[z]).unwrap();
+                let q = e
+                    .discover(&p, nova_fusion::Config::all())
+                    .schedule()
+                    .unwrap();
+                assert!(q.requires_epilogue());
+                let m =
+                    MemoryPlan::new(&q, [Strategy::FirstFit, Strategy::BestFit][id % 2]).unwrap();
+                let mut ws = Workspace::new(&m, 4096).unwrap();
+                let before = ws.capacities().collect::<Vec<_>>();
+                let mut retained = vec![];
+                for i in 0..32 {
+                    let t = Tensor::full(&[9, 9], ((i / 2 + id) % 3) as f32 - 1.).unwrap();
+                    let args = [("x", &t)];
+                    ws.poison(|| f32::NAN);
+                    assert!(e.run_with_workspace(&m, &mut ws, []).is_err());
+                    let expected = GraphExecutor::new().run(&p, args).unwrap();
+                    assert_eq!(expected, e.run(&p, args).unwrap());
+                    let actual = e.run_with_workspace(&m, &mut ws, args).unwrap();
+                    retained.push((actual, expected));
+                }
+                assert!(ws.capacities().eq(before));
+                for (a, b) in retained {
+                    assert_eq!(a, b);
+                }
+                tx.send(()).unwrap();
+            });
+        }
+        drop(tx);
+        for _ in 0..4 {
+            rx.recv_timeout(std::time::Duration::from_secs(30))?;
+        }
+        assert!(
+            pool.trace()
+                .unwrap()
+                .workers
+                .iter()
+                .map(|w| w.tasks)
+                .sum::<usize>()
+                > 512
+        );
+        Ok(())
+    }
 
     #[test]
     fn physical_recovery() -> Test {

@@ -21,6 +21,7 @@ serde_json = "1"
 sha2 = "0.10"
 
 [dev-dependencies]
+nova-parallel = { path = "../nova-parallel" }
 nova-reference = { path = "../nova-reference" }
 nova-opt = { path = "../nova-opt" }
 nova-runtime = { path = "../nova-runtime" }

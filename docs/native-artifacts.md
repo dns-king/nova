@@ -31,7 +31,11 @@ reads compiler-artifact messages and copies the resulting executable beside
 manifest.json. Timeout handling requests process-tree termination on Windows.
 Elsewhere termination of a Cargo child does not guarantee immediate termination
 of its descendants. Failed builds retain diagnostics under target/nova-aot/failed.
-An occupied build tree reports Busy. No inference thread pool is used.
+An occupied build tree reports Busy. Compiler jobs are independent of
+inference workers. The example above uses serial emission. With
+`emit_parallel()`, pass a borrowed context as the third execute argument
+or supply the worker count after the two file paths on the command line.
+See [parallel execution](parallel-execution.md#generated-code).
 
 ## File interface
 

@@ -255,3 +255,26 @@ fn deployment() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn parallel_calls_borrow_the_context() -> Test {
+    let mut g = Graph::new();
+    let a = g.input("x", &[4, 4])?;
+    let b = g.matmul(a, a)?;
+    let c = g.add(a, b)?;
+    let p = g.compile(&[c])?;
+    let m = MemoryPlan::new(&p, Strategy::BestFit)?;
+    let program = Generator::default().lower(&m)?;
+    let seq = program.emit()?;
+    let par = program.emit_parallel()?;
+    assert!(!seq.rust().contains("nova_parallel"));
+    assert!(par.rust().contains("pool:&nova_parallel::Context"));
+    assert!(par.rust().contains("pool.matmul("));
+    assert!(par.rust().contains("pool.add_into("));
+    assert!(!par.rust().contains("Context::new"));
+    assert!(par.rust().contains("#![forbid(unsafe_code)]"));
+    assert_eq!(seq.metadata()["buffers"], par.metadata()["buffers"]);
+    assert_ne!(seq.metadata()["execution"], par.metadata()["execution"]);
+    assert_eq!(seq.constants(), par.constants());
+    Ok(())
+}

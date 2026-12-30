@@ -37,16 +37,23 @@ impl GraphExecutor {
     ) -> Result<(), Error> {
         use Pattern::*;
         let (a, b) = (arg(0)?, arg(1)?);
+        let chain = |c, d| match &self.parallel {
+            Some(pool) => pool.elementwise(a, b, c, d),
+            None => kernels::elementwise(a, b, c, d),
+        };
         match p {
-            AddRelu => kernels::elementwise(a, b, Chain::Relu, dst),
-            AddGelu => kernels::elementwise(a, b, Chain::Gelu, dst),
-            AddAdd => kernels::elementwise(a, b, Chain::Add(arg(2)?), dst),
-            MulAdd => kernels::elementwise(a, b, Chain::ProductPlus(arg(2)?), dst),
+            AddRelu => chain(Chain::Relu, dst),
+            AddGelu => chain(Chain::Gelu, dst),
+            AddAdd => chain(Chain::Add(arg(2)?), dst),
+            MulAdd => chain(Chain::ProductPlus(arg(2)?), dst),
             AddNorm => {
                 let Operation::LayerNorm(e) = n.operation() else {
                     return Err(Error::Unavailable(n.id()));
                 };
-                ops::add_norm_into(a, b, arg(2)?, arg(3)?, *e, dst)
+                match &self.parallel {
+                    Some(pool) => pool.add_norm_into(a, b, arg(2)?, arg(3)?, *e, dst),
+                    None => ops::add_norm_into(a, b, arg(2)?, arg(3)?, *e, dst),
+                }
             }
             Bias | BiasRelu | BiasGelu | BiasResidual => {
                 let (micro, cache) = match self.kernel {
@@ -60,7 +67,10 @@ impl GraphExecutor {
                     BiasResidual => Post::Residual(arg(3)?),
                     _ => Post::Identity,
                 };
-                kernels::project(micro, cache, a, b, arg(2)?, post, dst)
+                match &self.parallel {
+                    Some(pool) => pool.project(self.kernel, a, b, arg(2)?, post, dst),
+                    None => kernels::project(micro, cache, a, b, arg(2)?, post, dst),
+                }
             }
         }
         .map_err(|e| Error::Execution(n.id(), n.operation().name(), e))

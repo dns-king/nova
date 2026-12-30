@@ -81,6 +81,10 @@ pub(super) fn vector<V: Lane>(a: &[f32], b: &[f32], c: &mut [f32], k: usize, n: 
 }
 
 use super::{Order, Panel, Tile};
+pub(super) enum Layout {
+    Standard(bool),
+    Columns(usize),
+}
 /// Supported microtiles have 1, 2 or 4 rows and 8 or 16 columns.
 #[derive(Clone, Copy, Debug)]
 pub struct Micro {
@@ -119,7 +123,7 @@ impl Micro {
         cache: Option<(Tile, Order)>,
         packed: bool,
     ) {
-        self.compute::<false>((a, b), c, dims, cache, packed, None);
+        self.compute::<false>((a, b), c, dims, cache, Layout::Standard(packed), None);
     }
     pub(super) fn compute<const FUSED: bool>(
         self,
@@ -127,11 +131,14 @@ impl Micro {
         c: &mut [f32],
         dims: [usize; 3],
         cache: Option<(Tile, Order)>,
-        packed: bool,
+        layout: Layout,
         finish: Option<Finish>,
     ) {
         let [m, k, n] = dims;
-        let mut visit = |p: Panel| {
+        let mut visit = |mut p: Panel| {
+            if let Layout::Columns(stride) = layout {
+                p.stride = stride;
+            }
             macro_rules! select {
                 ($v:ty,$q:literal) => {
                     match self.rows {
@@ -149,7 +156,13 @@ impl Micro {
             }
         };
         if let Some((tile, order)) = cache {
-            super::tiles(dims, tile, order, packed, visit)
+            super::tiles(
+                dims,
+                tile,
+                order,
+                matches!(layout, Layout::Standard(true)),
+                visit,
+            )
         } else {
             visit(Panel {
                 rows: 0..m,

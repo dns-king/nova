@@ -42,3 +42,10 @@ The compiler driver is separate from source emission. Neither runtime nor IR
 depends on the backend. Generated deployment packages depend on core, reference,
 kernels and SHA-256 for constant verification. They have no graph or optimizer
 dependency. See [local compilation](native-artifacts.md).
+
+## Intra-operator execution
+
+The runtime and optional parallel deployment packages use nova-parallel
+above nova-kernels. A caller-owned context partitions one destination,
+joins all tasks and returns before the next scheduled node. Sequential
+execution creates no pool. See [ownership and fallbacks](parallel-execution.md).

@@ -1,0 +1,26 @@
+[package]
+name = "nova-parallel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-core = { path = "../nova-core" }
+nova-reference = { path = "../nova-reference" }
+nova-kernels = { path = "../nova-kernels" }
+rayon-core = "1.13"
+
+[dev-dependencies]
+stats_alloc = "0.1.10"
+serde_json="1"
+
+[[bench]]
+name="parallel"
+harness=false

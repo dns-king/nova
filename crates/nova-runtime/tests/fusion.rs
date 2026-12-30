@@ -312,7 +312,18 @@ fn extended_sources_and_remapped_outputs() -> Test {
     )?;
     assert_eq!(selected.plan().outputs().len(), 1);
     let f = e.discover(selected.plan(), Config::all()).schedule()?;
+    let pool = nova_parallel::Context::new(nova_parallel::Config {
+        workers: 3,
+        strategy: nova_parallel::Strategy::Rows,
+        grain: 1,
+        minimum_work: 0,
+    })?;
+    let parallel = GraphExecutor::with_parallel(nova_kernels::Kernel::Reordered, pool);
+    let mut actual = selected.materialize(parallel.run_physical(&f, args)?)?;
     let mut out = selected.materialize(e.run_physical(&f, args)?)?;
+    assert_eq!(actual, out);
+    actual[0].data_mut()[0] = 42.;
+    assert_ne!(actual[0], actual[1]);
     assert_eq!(out[0], out[1]);
     out[0].data_mut()[0] = 42.;
     assert_ne!(out[0], out[1]);

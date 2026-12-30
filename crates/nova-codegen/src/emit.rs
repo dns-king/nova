@@ -9,6 +9,7 @@ pub struct Source {
     pub(crate) rust: String,
     pub(crate) data: Vec<u8>,
     pub(crate) spec: Json,
+    pub(crate) parallel: bool,
 }
 impl Source {
     /// Inspect the specialized library module without invoking a toolchain.
@@ -95,7 +96,7 @@ impl Program {
         };
         Some(format!("for i in 0..{} {{ dst[i]={expr}; }}", v.len))
     }
-    fn call(&self, s: &Step) -> Result<String> {
+    fn call(&self, s: &Step, parallel: bool) -> Result<String> {
         use Pattern::*;
         let eps = || match s.op {
             Operation::LayerNorm(v) => format!("f32::from_bits({})", v.to_bits()),
@@ -115,6 +116,12 @@ impl Program {
                     BiasResidual => "Residual(x3)",
                     _ => unreachable!(),
                 };
+                if parallel {
+                    return Ok(format!(
+                        "pool.project({},x0,x1,x2,Post::{post},dst)?;",
+                        kernel(self.config.kernel)
+                    ));
+                }
                 let (m, c) = match self.config.kernel {
                     Kernel::Register(m) => (m, "None".into()),
                     Kernel::Hierarchical(m, t, o) => {
@@ -131,14 +138,30 @@ impl Program {
                 Operation::Gelu => "ops::gelu_into(x0,dst)".into(),
                 Operation::Softmax(a) => format!("ops::softmax_into(x0,{a},dst)"),
                 Operation::LayerNorm(_) => format!("ops::layer_norm_into(x0,x1,x2,{},dst)", eps()),
+                Operation::MatMul if parallel => {
+                    format!("pool.matmul({},x0,x1,dst)", kernel(self.config.kernel))
+                }
                 Operation::MatMul => format!("{}.into_dest(x0,x1,dst)", kernel(self.config.kernel)),
                 _ => return Err(Error::Storage),
             },
         };
+        if parallel && !call.starts_with("pool.") {
+            return Ok(format!(
+                "pool.{}?;",
+                call.strip_prefix("ops::").unwrap_or(&call)
+            ));
+        }
         Ok(format!("{call}?;"))
     }
     /// Emit fixed calls, static extents and independent storage fields.
     pub fn emit(&self) -> Result<Source> {
+        self.generate(false)
+    }
+    /// Emit calls accepting a borrowed runtime pool. Inline loops remain serial.
+    pub fn emit_parallel(&self) -> Result<Source> {
+        self.generate(true)
+    }
+    fn generate(&self, parallel: bool) -> Result<Source> {
         let mut data = Vec::with_capacity(self.bytes.checked_add(8).ok_or(Error::Storage)?);
         data.extend(b"NVCT0001");
         for t in &self.constants {
@@ -185,8 +208,13 @@ if rust.len()>self.config.limits.source{return Err(Error::Budget("source"))}
         for i in 0..self.buffers.len() {
             line!("        &self.buffer_{i},")
         }
+        let extra = if parallel {
+            ",pool:&nova_parallel::Context"
+        } else {
+            ""
+        };
         line!(
-            "    ]}}\n}}\npub fn execute(args:&[(&str,&Tensor)],ws:&mut Workspace)->Result<Vec<Tensor>>{{\n    let input=wire::bind(&INPUTS,args)?;"
+            "    ]}}\n}}\npub fn execute(args:&[(&str,&Tensor)],ws:&mut Workspace{extra})->Result<Vec<Tensor>>{{\n    let input=wire::bind(&INPUTS,args)?;"
         );
         for s in &self.steps {
             let v = &self.values[s.dest];
@@ -217,7 +245,7 @@ if rust.len()>self.config.limits.source{return Err(Error::Budget("source"))}
                 line!(
                     "        let dst=Dest::new(&{:?},{out})?;\n        {}",
                     v.shape,
-                    self.call(s)?
+                    self.call(s, parallel)?
                 )
             }
             line!("    }}")
@@ -247,7 +275,15 @@ if rust.len()>self.config.limits.source{return Err(Error::Budget("source"))}
             .iter()
             .map(|(n, i)| (n, &self.values[*i].shape))
             .collect::<Vec<_>>();
-        let spec = json!({"version":1,"generator":env!("CARGO_PKG_VERSION"),"inputs":inputs,"outputs":shapes,"copies":self.first,"kernel":format!("{:?}",self.config.kernel),"fusion":self.policy,"patterns":self.steps.iter().map(|s|format!("{:?}",s.pattern)).collect::<Vec<_>>(),"mode":format!("{:?}",self.config.mode),"strategy":format!("{:?}",self.strategy),"buffers":self.buffers,"workspace":self.workspace,"instructions":self.instructions(),"constant_bytes":self.bytes,"source_bytes":rust.len()});
-        Ok(Source { rust, data, spec })
+        let mut spec = json!({"version":1,"generator":env!("CARGO_PKG_VERSION"),"inputs":inputs,"outputs":shapes,"copies":self.first,"kernel":format!("{:?}",self.config.kernel),"fusion":self.policy,"patterns":self.steps.iter().map(|s|format!("{:?}",s.pattern)).collect::<Vec<_>>(),"mode":format!("{:?}",self.config.mode),"strategy":format!("{:?}",self.strategy),"buffers":self.buffers,"workspace":self.workspace,"instructions":self.instructions(),"constant_bytes":self.bytes,"source_bytes":rust.len()});
+        if parallel {
+            spec["execution"] = json!("runtime-pool");
+        }
+        Ok(Source {
+            rust,
+            data,
+            spec,
+            parallel,
+        })
     }
 }

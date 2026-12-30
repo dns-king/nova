@@ -82,11 +82,12 @@ impl Value<'_> {
     }
 }
 
-/// Stateless single-threaded executor.
+/// Sequential by default. Explicit parallel executors share a dedicated pool.
 #[derive(Default)]
 pub struct GraphExecutor {
     kernel: nova_kernels::Kernel,
     engine: ReferenceInterpreter,
+    parallel: Option<nova_parallel::Context>,
 }
 impl GraphExecutor {
     /// Select only matrix multiplication. The compiled schedule is unchanged.
@@ -96,6 +97,19 @@ impl GraphExecutor {
             ..Self::default()
         }
     }
+    /// Attach a dedicated reusable execution context without changing the schedule.
+    pub fn with_parallel(kernel: nova_kernels::Kernel, context: nova_parallel::Context) -> Self {
+        Self {
+            kernel,
+            parallel: Some(context),
+            ..Self::default()
+        }
+    }
+    /// Active parallel policy and optional diagnostics.
+    pub fn context(&self) -> Option<&nova_parallel::Context> {
+        self.parallel.as_ref()
+    }
+
     /// Construct a reference executor.
     pub fn new() -> Self {
         Self::default()
@@ -156,17 +170,21 @@ impl GraphExecutor {
         observe(Event::Bound);
         let e = &self.engine;
         for (dest, n, args) in plan.steps() {
+            if matches!(n.operation(), Input(_) | Constant(_)) {
+                continue;
+            }
             let arg = |i: usize| {
                 slots[args[i].index()]
                     .as_ref()
                     .map(Value::tensor)
                     .ok_or(Error::Unavailable(n.id()))
             };
-            let result = if let Some(p) = plan.pattern(dest) {
+            let pattern = plan.pattern(dest);
+            let result = if pattern.is_some() || self.parallel.is_some() {
                 let error = |err| Error::Execution(n.id(), n.operation().name(), err);
                 let mut t = Tensor::zeros(n.shape()).map_err(error)?;
-                self.fused(
-                    p,
+                self.dispatch_into(
+                    pattern,
                     n,
                     |i| arg(i).map(Into::into),
                     nova_reference::ops::Dest::new(n.shape(), t.data_mut()).map_err(error)?,

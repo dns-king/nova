@@ -173,3 +173,30 @@ cargo run --offline --release -p nova-codegen --example validate_native
 
 See the [capture commands](codegen-benchmarks.md) to reproduce independent
 validation and generated code inspection.
+
+## Parallel execution
+
+Partition tests include excess workers, odd tails, invalid policies, maximal
+extents and 1,000 randomized weighted plans. Five scheduling configurations
+at four worker counts and 64 cases each give 1,280 differential cases.
+Checks use FP32 bits including signed zero and infinity sign, accepting
+NaNs by class. A bounded shared-pool test uses four callers with independent
+poisoned workspaces and checks retained outputs across 32 calls each.
+
+The native example compares actual compiled serial and parallel FFNs at
+lengths 1, 8, 32, 47 and 128 with elementwise fusion and also checks
+projection epilogues at 32. It verifies artifact separation, cache hits
+and identical results with one and four workers. The separate AVX2 command
+is for compatible hosts. Independent NumPy and PyTorch fixtures check the
+serial baseline with tolerances. Parallel comparisons use the Rust baseline.
+
+~~~powershell
+cargo test --workspace --offline --locked
+cargo test --workspace --offline --release -- --include-ignored
+cargo run --offline --release -p nova-parallel --example parallel_matmul
+cargo run --offline --release -p nova-runtime --example parallel_ffn
+cargo run --offline --release -p nova-codegen --example parallel_native -- full
+cargo run --offline --release -p nova-codegen --example parallel_native -- avx2
+~~~
+
+See [parallel benchmarks](parallel-benchmarks.md) for allocation and timing controls.

@@ -11,7 +11,10 @@ use std::{
 const MAIN: &str = include_str!("main.txt");
 const WIRE: &str = include_str!("wire.rs");
 const LIB: &str = "#![forbid(unsafe_code)]\npub mod wire;\npub mod model;\n";
-const MANIFEST: &str = r#"[workspace]
+macro_rules! manifest {
+    ($extra:literal) => {
+        concat!(
+            r#"[workspace]
 [package]
 name="native_model"
 version="0.1.0"
@@ -22,7 +25,16 @@ nova-core={path="../../../../crates/nova-core"}
 nova-reference={path="../../../../crates/nova-reference"}
 nova-kernels={path="../../../../crates/nova-kernels"}
 sha2="0.10"
-"#;
+"#,
+            $extra
+        )
+    };
+}
+const MANIFEST: &str = manifest!("");
+const PARALLEL: &str = manifest!(
+    r#"nova-parallel={path="../../../../crates/nova-parallel"}
+"#
+);
 /// Explicit host release build.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum Target {
@@ -204,10 +216,21 @@ impl Source {
     }
     fn files(&self) -> [(&'static str, &[u8]); 6] {
         [
-            ("Cargo.toml", MANIFEST.as_bytes()),
+            (
+                "Cargo.toml",
+                if self.parallel { PARALLEL } else { MANIFEST }.as_bytes(),
+            ),
             ("src/lib.rs", LIB.as_bytes()),
             ("src/model.rs", self.rust.as_bytes()),
-            ("src/main.rs", MAIN.as_bytes()),
+            (
+                "src/main.rs",
+                if self.parallel {
+                    include_str!("parallel.txt")
+                } else {
+                    MAIN
+                }
+                .as_bytes(),
+            ),
             ("src/constants.bin", &self.data),
             ("src/wire.rs", WIRE.as_bytes()),
         ]
@@ -227,7 +250,10 @@ impl Source {
             .find_map(|l| l.strip_prefix("host: "))
             .ok_or(Error::Target)?;
         let mut deps = vec![];
-        for name in ["nova-core", "nova-reference", "nova-kernels"] {
+        for name in ["nova-core", "nova-reference", "nova-kernels"]
+            .into_iter()
+            .chain(self.parallel.then_some("nova-parallel"))
+        {
             let base = root.join("crates").join(name);
             tree(&base.join("src"), &root, &mut deps)?;
             deps.push((name.to_string(), sha(&fs::read(base.join("Cargo.toml"))?)));

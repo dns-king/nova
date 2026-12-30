@@ -17,6 +17,30 @@ combined kernels selected in a separate screening run. Bars show means from
 four sessions with unrestricted CPU affinity. See the [paired confidence intervals](docs/simd-results.md#ffn)
 and [experimental setup](docs/simd-benchmarks.md).
 
+## Parallel CPU execution
+
+Graph execution defaults to one thread. To reuse a dedicated pool across calls,
+pass a `nova_parallel::Context` to `GraphExecutor::with_parallel`.
+For example, choose four workers, `Strategy::Tiles`, grain 2 and minimum work
+1,024. Equal rows, dynamic chunks, fixed weighted tiles and single-row column
+splits are also available. Row splits support all matrix kernels. Column splits
+and fused projections use register or hierarchical kernels.
+
+On the same CPU, a separate generic build with four workers reduced mean
+32-token FFN latency from **3.912 to 2.016 ms** across six paired sessions.
+Small products can slow down. The pool requires OS threads and no special ISA.
+Graph nodes remain sequential and each output keeps its FP32 reduction order.
+Generated Rust can accept the same context via `emit_parallel()`.
+
+```powershell
+cargo run --offline --release -p nova-runtime --example parallel_ffn
+cargo bench --offline -p nova-parallel --bench parallel
+```
+
+See [configuration and numerical guarantees](docs/parallel-execution.md),
+[placement and calibration](docs/heterogeneous-scheduling.md) and
+[results and reproduction](docs/parallel-benchmarks.md).
+
 ## Ahead-of-time compilation
 
 The optional [Rust-source backend](docs/code-generation.md) lowers logical or

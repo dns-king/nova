@@ -5,6 +5,10 @@ generates machine code and links through Cargo. Source generation is local,
 deterministic and independently usable. No compilation runs during graph
 construction or ordinary execution.
 
+The default emission path is serial. [Parallel emission](parallel-execution.md)
+adds a borrowed execution context to generated calls. Inline loops remain
+serial and the storage plan stays unchanged.
+
 ## From a graph to source
 
 ~~~rust

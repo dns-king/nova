@@ -18,11 +18,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .to_str()
         .ok_or("invalid workers")?
         .parse()?;
+    let strategy = match args.next().as_deref().and_then(|s| s.to_str()) {
+        None | Some("Tiles") => nova_parallel::Strategy::Tiles,
+        Some("Rows") => nova_parallel::Strategy::Rows,
+        Some("Dynamic") => nova_parallel::Strategy::Dynamic,
+        Some("Columns") => nova_parallel::Strategy::Columns,
+        _ => return Err("unknown partition strategy".into()),
+    };
+    let grain = args.next().unwrap_or_else(|| "2".into());
+    let threshold = args.next().unwrap_or_else(|| "1024".into());
     let config = nova_parallel::Config {
         workers,
-        strategy: nova_parallel::Strategy::Tiles,
-        grain: 2,
-        minimum_work: 1024,
+        strategy,
+        grain: grain.to_str().ok_or("invalid grain")?.parse()?,
+        minimum_work: threshold.to_str().ok_or("invalid threshold")?.parse()?,
     };
     let pool = nova_parallel::Context::new(config)?;
     let setup = start.elapsed();

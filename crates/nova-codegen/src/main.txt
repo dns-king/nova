@@ -14,9 +14,18 @@ fn main()->Result<(),Box<dyn std::error::Error>>{
     let start=Instant::now();
     let result=model::execute(&inputs,&mut ws)?;
     let first=start.elapsed();
+    let warm = if args.next().as_deref()==Some(std::ffi::OsStr::new("--warm")) {
+        let start=Instant::now();
+        for _ in 0..8 { std::hint::black_box(model::execute(&inputs,&mut ws)?); }
+        Some(start.elapsed().as_nanos()/8)
+    } else { None };
     let names=(0..result.len()).map(|i|i.to_string()).collect::<Vec<_>>();
     let values=names.iter().zip(&result).map(|(n,t)|(n.as_str(),t)).collect::<Vec<_>>();
     wire::write(BufWriter::new(File::create(output)?),&values)?;
-    println!("{} {} {}",load.as_nanos(),init.as_nanos(),first.as_nanos());
+    if let Some(warm)=warm {
+        println!("{} 0 {} {} {}",load.as_nanos(),init.as_nanos(),first.as_nanos(),warm);
+    } else {
+        println!("{} {} {}",load.as_nanos(),init.as_nanos(),first.as_nanos());
+    }
     Ok(())
 }

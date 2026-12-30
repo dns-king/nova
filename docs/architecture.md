@@ -49,3 +49,13 @@ The runtime and optional parallel deployment packages use nova-parallel
 above nova-kernels. A caller-owned context partitions one destination,
 joins all tasks and returns before the next scheduled node. Sequential
 execution creates no pool. See [ownership and fallbacks](parallel-execution.md).
+
+## Explicit strategy selection
+
+[nova-tune](automatic-tuning.md) sits above the runtime, physical schedule,
+workspace planner and source generator. It uses their existing constructors
+to validate and compare explicit configurations. A caller supplies a static
+workload, hardware snapshot, policy, limits and candidate list. The result
+can prepare a reusable executor or lower one selected deployment program.
+Inference, kernel and graph crates have no dependency on the tuner.
+Measurement records and native artifacts have independent identities.

@@ -39,13 +39,21 @@ See [parallel execution](parallel-execution.md#generated-code).
 
 ## File interface
 
-The generated executable takes input and output file paths, and prints read,
+The default serial executable takes input and output file paths, and prints read,
 workspace initialization and first execution durations in ns. For an artifact
 directory printed by the FFN example use
 
 ~~~powershell
 & "$dir/model.exe" "$dir/input.bin" "$dir/replay.bin"
 ~~~
+
+For the [tuning comparison](automatic-tuning.md), an optional serial
+`--warm` after both paths adds a zero pool time and an eight-call warm mean.
+Parallel executables accept the worker count followed by optional strategy
+(`Rows`, `Tiles`, `Dynamic` or `Columns`), grain and minimum work, in that
+order. Defaults remain Tiles, 2 and 1,024. Both extended forms print load,
+pool, workspace, first and warm nanoseconds. The output file contains the
+first result.
 
 Both streams begin with the eight ASCII bytes NOVA0001 followed by a little-endian
 u64 record count. Each record contains a u64 UTF-8 name byte count, name bytes,

@@ -200,3 +200,27 @@ cargo run --offline --release -p nova-codegen --example parallel_native -- avx2
 ~~~
 
 See [parallel benchmarks](parallel-benchmarks.md) for allocation and timing controls.
+
+## Tuning and reuse
+
+The tuning tests prepare 64 deterministic matrix and shared-output chain
+fixtures with 16 candidate visits each. They compare repeated calls and
+retained outputs against direct execution, including signed zero, infinities,
+NaNs and large opposite signs. All six matrix kernel families are visited.
+The live study separately validates projection fusion on complete FFNs.
+
+Other tests cover declared worker capacity, unknown metadata, invalid kernels,
+threshold aliases, resource ceilings, exact rejection, ridge stability,
+seeded ordering, halving rounds, failed observations, Pareto dominance and
+the confirmation threshold. A checkpoint test pauses after three trials,
+resumes with the original history and checks stale, damaged, incompatible
+and completed records.
+
+~~~powershell
+cargo test --offline --locked -p nova-tune
+cargo run --offline --release -p nova-tune --example replay
+cargo bench --offline -p nova-tune --bench tuning
+~~~
+
+See [tuning experiments](tuning-benchmarks.md) for fresh evaluations,
+processor placement and generated-program checks.

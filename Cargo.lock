@@ -390,6 +390,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-tune"
+version = "0.1.0"
+dependencies = [
+ "nova-codegen",
+ "nova-core",
+ "nova-fusion",
+ "nova-ir",
+ "nova-kernels",
+ "nova-memory",
+ "nova-parallel",
+ "nova-reference",
+ "nova-runtime",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

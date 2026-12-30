@@ -17,6 +17,30 @@ combined kernels selected in a separate screening run. Bars show means from
 four sessions with unrestricted CPU affinity. See the [paired confidence intervals](docs/simd-results.md#ffn)
 and [experimental setup](docs/simd-benchmarks.md).
 
+## Hardware-aware automatic tuning
+
+Use `nova-tune` explicitly to compare CPU execution strategies for dense
+products, small activation graphs and complete feed-forward blocks. The
+tuner validates numerical output, measures bounded trials and checks one
+challenger against a matched control on fresh inputs. Inconclusive searches
+keep the control. Existing executors start without tuning.
+
+Choose a fixed policy, hardware heuristic, seeded random search, successive
+halving or a bootstrap ridge [cost model](docs/cost-model.md). Candidates
+combine kernel and tile choices, workers, partitioning, fusion and workspace
+planning. [Local records](docs/automatic-tuning.md) support compatible reuse
+and resuming interrupted searches.
+
+```powershell
+cargo run --offline --release -p nova-tune --example tune_matmul
+cargo run --offline --release -p nova-tune --example tune_ffn
+cargo run --offline --release -p nova-tune --example compare_search
+```
+
+The default budget permits eight distinct candidates and 40 timed calls,
+including confirmation. Search costs can outweigh small inference savings.
+See [independent evaluations and limitations](docs/tuning-benchmarks.md).
+
 ## Parallel CPU execution
 
 Graph execution defaults to one thread. To reuse a dedicated pool across calls,

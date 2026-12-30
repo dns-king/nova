@@ -1,0 +1,33 @@
+[package]
+name = "nova-tune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-core = { path = "../nova-core" }
+nova-ir = { path = "../nova-ir" }
+nova-runtime = { path = "../nova-runtime" }
+nova-fusion = { path = "../nova-fusion" }
+nova-parallel = { path = "../nova-parallel" }
+nova-kernels = { path = "../nova-kernels" }
+nova-memory = { path = "../nova-memory" }
+nova-reference = { path = "../nova-reference" }
+nova-codegen = { path = "../nova-codegen" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+
+[build-dependencies]
+sha2 = "0.10"
+
+[[bench]]
+name = "tuning"
+harness = false

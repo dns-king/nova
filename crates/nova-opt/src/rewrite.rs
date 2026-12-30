@@ -26,7 +26,9 @@ pub(crate) struct Key<T>(&'static str, usize, T);
 impl<T> Key<T> {
     pub(crate) fn new(op: &Operation, ids: T) -> Self {
         let attr = match op {
-            Operation::Softmax(axis) => *axis,
+            Operation::AttentionScores(axis)
+            | Operation::AttentionContext(axis)
+            | Operation::Softmax(axis) => *axis,
             Operation::LayerNorm(e) => e.to_bits() as usize,
             _ => 0,
         };

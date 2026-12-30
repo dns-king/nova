@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 360" role="img">
+<title>Encoder wall time in milliseconds on one CPU, five sessions</title>
+<rect width="840" height="360" fill="#10253b" rx="12"/>
+<g font-family="system-ui,sans-serif" fill="white" font-size="14">
+<text x="22" y="31" font-size="20">Encoder latency · mean ms · 5 processes × 8 calls</text>
+<path d="M60 300h748" stroke="#486074"/><text x="20" y="304">0</text>
+<path d="M60 258h748" stroke="#486074"/><text x="20" y="262">14</text>
+<path d="M60 216h748" stroke="#486074"/><text x="20" y="220">28</text>
+<path d="M60 174h748" stroke="#486074"/><text x="20" y="178">42</text>
+<path d="M60 132h748" stroke="#486074"/><text x="20" y="136">56</text>
+<path d="M60 90h748" stroke="#486074"/><text x="20" y="94">70</text>
+<text x="75" y="63" fill="#f5c35f">Materialized</text>
+<rect x="90" y="298.863" width="28" height="1.137" fill="#f5c35f"/>
+<rect x="238" y="294.248" width="28" height="5.752" fill="#f5c35f"/>
+<rect x="386" y="277.01800000000003" width="28" height="22.982" fill="#f5c35f"/>
+<rect x="534" y="208.18200000000002" width="28" height="91.818" fill="#f5c35f"/>
+<rect x="682" y="103.83600000000001" width="28" height="196.164" fill="#f5c35f"/>
+<text x="300" y="63" fill="#55ddc8">Row-wise</text>
+<rect x="121" y="298.485" width="28" height="1.515" fill="#55ddc8"/>
+<text x="135" y="330" text-anchor="middle">1 tokens</text>
+<rect x="269" y="293.858" width="28" height="6.142" fill="#55ddc8"/>
+<text x="283" y="330" text-anchor="middle">8 tokens</text>
+<rect x="417" y="281.302" width="28" height="18.698" fill="#55ddc8"/>
+<text x="431" y="330" text-anchor="middle">32 tokens</text>
+<rect x="565" y="220.245" width="28" height="79.755" fill="#55ddc8"/>
+<text x="579" y="330" text-anchor="middle">64 tokens</text>
+<rect x="713" y="127.368" width="28" height="172.632" fill="#55ddc8"/>
+<text x="727" y="330" text-anchor="middle">128 tokens</text>
+<text x="525" y="63" fill="#89b8ff">Row-wise · 4 workers</text>
+<rect x="152" y="297.787" width="28" height="2.213" fill="#89b8ff"/>
+<rect x="300" y="296.76" width="28" height="3.24" fill="#89b8ff"/>
+<rect x="448" y="290.574" width="28" height="9.426" fill="#89b8ff"/>
+<rect x="596" y="268.666" width="28" height="31.334" fill="#89b8ff"/>
+<rect x="744" y="235.856" width="28" height="64.144" fill="#89b8ff"/>
+</g></svg>

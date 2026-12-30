@@ -130,6 +130,7 @@ impl GraphExecutor {
     ) -> Result<Vec<Tensor>, Error> {
         use Operation::*;
         self.check_kernel(plan)?;
+        let mut attention = Vec::new();
         let mut names = HashMap::new();
         let mut slots: Vec<Option<Value>> = (0..plan.slot_count()).map(|_| None).collect();
         observe(Event::Slots(slots.capacity()));
@@ -183,11 +184,20 @@ impl GraphExecutor {
             let result = if pattern.is_some() || self.parallel.is_some() {
                 let error = |err| Error::Execution(n.id(), n.operation().name(), err);
                 let mut t = Tensor::zeros(n.shape()).map_err(error)?;
+                if pattern == Some(nova_fusion::Pattern::Attention)
+                    && attention.len() < n.shape()[0]
+                {
+                    attention
+                        .try_reserve_exact(n.shape()[0] - attention.len())
+                        .map_err(|_| Error::AllocationFailure)?;
+                    attention.resize(n.shape()[0], 0.);
+                }
                 self.dispatch_into(
                     pattern,
                     n,
                     |i| arg(i).map(Into::into),
                     nova_reference::ops::Dest::new(n.shape(), t.data_mut()).map_err(error)?,
+                    &mut attention,
                 )?;
                 t
             } else {
@@ -198,6 +208,12 @@ impl GraphExecutor {
                     MatMul => self.kernel.matmul(arg(0)?, arg(1)?),
                     Relu => e.relu(arg(0)?),
                     Gelu => e.gelu(arg(0)?),
+                    AttentionScores(h) => {
+                        nova_reference::ops::attention_scores(arg(0)?, arg(1)?, *h)
+                    }
+                    AttentionContext(h) => {
+                        nova_reference::ops::attention_context(arg(0)?, arg(1)?, *h)
+                    }
                     Softmax(axis) => e.softmax(arg(0)?, *axis),
                     LayerNorm(eps) => e.layer_norm(arg(0)?, arg(1)?, arg(2)?, *eps),
                 }

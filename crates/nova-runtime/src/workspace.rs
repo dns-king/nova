@@ -10,6 +10,8 @@ use std::collections::HashMap;
 pub struct Workspace<'a, P = nova_ir::ExecutionPlan> {
     memory: &'a MemoryPlan<'a, P>,
     buffers: Vec<Vec<f32>>,
+    attention: Vec<f32>,
+    overhead: [std::time::Duration; 2],
     nodes: Vec<&'a Node>,
     names: HashMap<&'a str, usize>,
 }
@@ -38,12 +40,24 @@ impl<'a, P: Schedule> Workspace<'a, P> {
                 names.insert(name.as_str(), i);
             }
         }
+        let mut attention = vec![];
+        let len = memory.statistics().attention / 4;
+        attention
+            .try_reserve_exact(len)
+            .map_err(|_| Error::AllocationFailure)?;
+        attention.resize(len, 0.);
         Ok(Self {
+            overhead: Default::default(),
+            attention,
             memory,
             buffers,
             nodes,
             names,
         })
+    }
+    /// Binding and owned output allocation/collection times of the last successful profiled call.
+    pub fn profile_overhead(&self) -> [std::time::Duration; 2] {
+        self.overhead
     }
     /// Inspect the allocations without exposing storage contents.
     pub fn capacities(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
@@ -64,9 +78,10 @@ impl GraphExecutor {
         n: &Node,
         arg: impl Fn(usize) -> Result<View<'a>, Error>,
         dst: Dest,
+        scratch: &mut [f32],
     ) -> Result<(), Error> {
         if let Some(p) = pattern {
-            return self.fused(p, n, arg, dst);
+            return self.fused(p, n, arg, dst, scratch);
         }
         let error = |e| Error::Execution(n.id(), n.operation().name(), e);
         macro_rules! call {
@@ -84,6 +99,10 @@ impl GraphExecutor {
             },
             Operation::Relu => call!(relu_into, arg(0)?),
             Operation::Gelu => call!(gelu_into, arg(0)?),
+            Operation::AttentionScores(h) => ops::attention_scores_into(arg(0)?, arg(1)?, *h, dst),
+            Operation::AttentionContext(h) => {
+                ops::attention_context_into(arg(0)?, arg(1)?, *h, dst)
+            }
             Operation::Softmax(axis) => call!(softmax_into, arg(0)?, *axis),
             Operation::LayerNorm(e) => call!(layer_norm_into, arg(0)?, arg(1)?, arg(2)?, *e),
             _ => return Err(Error::Unavailable(n.id())),
@@ -129,6 +148,7 @@ impl GraphExecutor {
         }
         let p = memory.plan();
         self.check_kernel(p)?;
+        let bind_start = PROFILE.then(std::time::Instant::now);
         let mut sources = vec![None; p.slot_count()];
         for (name, t) in bindings {
             let &i = ws
@@ -155,6 +175,8 @@ impl GraphExecutor {
                 _ => {}
             }
         }
+        let binding = bind_start.map(|t| t.elapsed());
+        let mut output_time = std::time::Duration::ZERO;
         let mut results: Vec<Option<Tensor>> = (0..p.outputs().len()).map(|_| None).collect();
         let entries = memory.entries();
         for (slot, n, args) in p.steps() {
@@ -183,7 +205,7 @@ impl GraphExecutor {
                 let dst = Dest::new(n.shape(), out).map_err(error)?;
                 let pattern = p.pattern(slot);
                 let start = PROFILE.then(std::time::Instant::now);
-                self.dispatch_into(pattern, n, arg, dst)?;
+                self.dispatch_into(pattern, n, arg, dst, &mut ws.attention)?;
                 if let Some(start) = start {
                     observe(n, pattern, start.elapsed())
                 }
@@ -202,13 +224,19 @@ impl GraphExecutor {
                     status?;
                 }
                 Storage::Output(pos) => {
+                    let start = PROFILE.then(std::time::Instant::now);
                     let mut t = Tensor::zeros(n.shape()).map_err(error)?;
+                    if let Some(t) = start {
+                        output_time += t.elapsed()
+                    }
                     dispatch(&ws.buffers, t.data_mut())?;
                     results[pos] = Some(t);
                 }
             }
         }
-        p.output_slots()
+        let start = PROFILE.then(std::time::Instant::now);
+        let out = p
+            .output_slots()
             .iter()
             .zip(results)
             .map(|(s, value)| {
@@ -221,7 +249,11 @@ impl GraphExecutor {
                 Tensor::from_fn(t.shape(), |j| t.data()[j])
                     .map_err(|e| Error::Execution(id, "copy", e))
             })
-            .collect()
+            .collect();
+        if let (Some(b), Some(t)) = (binding, start) {
+            ws.overhead = [b, output_time + t.elapsed()]
+        }
+        out
     }
 }
 

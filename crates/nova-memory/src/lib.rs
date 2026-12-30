@@ -73,7 +73,9 @@ pub struct Statistics {
     pub peak: usize,
     /// Maximum concurrent temporary count.
     pub concurrency: usize,
-    /// Sum of fixed buffer sizes.
+    /// Reserved attention bytes, included in workspace and peak.
+    pub attention: usize,
+    /// Sum of fixed buffer sizes including auxiliary rows.
     pub workspace: usize,
     /// Capacity above the live lower bound.
     pub slack: usize,
@@ -137,10 +139,18 @@ pub struct MemoryPlan<'a, P = ExecutionPlan> {
     entries: Vec<Entry>,
     buffers: Vec<Buffer>,
     stats: Statistics,
+    workers: usize,
 }
 impl<'a, P: Schedule> MemoryPlan<'a, P> {
     /// Assign and verify every reachable slot.
     pub fn new(plan: &'a P, strategy: Strategy) -> Result<Self> {
+        Self::with_workers(plan, strategy, 1)
+    }
+    /// Reserve reusable rows for up to this many independent query partitions.
+    pub fn with_workers(plan: &'a P, strategy: Strategy, workers: usize) -> Result<Self> {
+        if workers == 0 {
+            return Err(Error::Metadata);
+        }
         let mut entries = Vec::with_capacity(plan.slot_count());
         let mut positions = vec![None; plan.slot_count()];
         for (i, s) in plan.output_slots().iter().enumerate() {
@@ -178,6 +188,7 @@ impl<'a, P: Schedule> MemoryPlan<'a, P> {
             entries,
             buffers: pool.buffers,
             stats: Statistics::default(),
+            workers,
         };
         m.stats = m.check()?;
         Ok(m)
@@ -280,6 +291,18 @@ impl<'a, P: Schedule> MemoryPlan<'a, P> {
             }
             s.workspace = plus(s.workspace, b.bytes)?;
         }
+        for (slot, node, _) in self.plan.steps() {
+            if self.plan.pattern(slot) == Some(nova_fusion::Pattern::Attention) {
+                let rows = node.shape()[0];
+                let n = rows
+                    .checked_mul(rows.min(self.workers))
+                    .ok_or(Error::Overflow)?;
+                std::alloc::Layout::array::<f32>(n).map_err(|_| Error::Overflow)?;
+                s.attention = s.attention.max(bytes(n)?);
+            }
+        }
+        s.workspace = plus(s.workspace, s.attention)?;
+        s.peak = plus(s.peak, s.attention)?;
         s.slack = s.workspace.checked_sub(s.peak).ok_or(Error::Metadata)?;
         s.combined = plus(s.workspace, s.outputs)?;
         Ok(s)

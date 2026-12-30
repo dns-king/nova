@@ -1,0 +1,29 @@
+[package]
+name = "nova-transformer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+nova-core = { path = "../nova-core" }
+nova-ir = { path = "../nova-ir" }
+nova-reference = { path = "../nova-reference" }
+
+[dev-dependencies]
+nova-runtime = { path = "../nova-runtime" }
+nova-fusion = { path = "../nova-fusion" }
+nova-parallel = { path = "../nova-parallel" }
+nova-kernels = { path = "../nova-kernels" }
+nova-memory = { path = "../nova-memory" }
+nova-codegen = { path = "../nova-codegen" }
+nova-tune = { path = "../nova-tune" }
+nova-opt = { path = "../nova-opt" }
+serde_json = "1"
+stats_alloc = "0.1.10"

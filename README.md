@@ -1,8 +1,42 @@
 # NOVA
 
-NOVA investigates how a tensor compiler can run inference efficiently on resource-constrained CPUs. It compares eager FP32 execution and reusable symbolic plans on the same transformer feed-forward workload.
+NOVA investigates how a tensor compiler can run inference efficiently on resource-constrained CPUs. It supports eager FP32 execution and reusable symbolic plans for transformer feed-forward blocks and complete post-normalization encoder layers.
 
 The Rust reference engine provides owned row-major tensors, checked shape arithmetic, broadcasting and a deterministic eager interpreter. It runs locally on one CPU thread.
+
+## Transformer encoders
+
+Build a static encoder graph once and supply the weights at execution time.
+This example uses deterministic synthetic parameters and an additive key mask.
+
+```rust
+use nova_transformer::{EncoderConfig, Result, args, fixture};
+use nova_runtime::GraphExecutor;
+
+fn main() -> Result<()> {
+    let model = EncoderConfig::standard(8).build(1)?;
+    let plan = model.graph.compile(&[model.layers[0][11]])?;
+    let data = fixture(&model.graph, 42)?;
+    let out = GraphExecutor::new().run(&plan, args(&data))?;
+    assert_eq!(out[0].shape(), &[8, 384]);
+    Ok(())
+}
+```
+
+Run the parallel workspace examples with one or two independently parameterized layers.
+
+```powershell
+cargo build --release --offline --locked -p nova-transformer --examples
+target/release/examples/encoder.exe
+target/release/examples/encoder.exe 2
+```
+
+At 128 tokens, optional strict row-wise attention cut the isolated serial
+attention workspace from 1,572,864 to 512 bytes. Total encoder workspace
+fell by 27.25%. Short sequences can require more workspace after fusion.
+See [encoder semantics, validation and CPU measurements](docs/transformer-encoder.md).
+
+![Encoder latency across five CPU processes](docs/encoder-latency.svg)
 
 ## Benchmark highlights
 

@@ -49,6 +49,10 @@ pub enum Operation {
     Relu,
     /// Gaussian activation.
     Gelu,
+    /// Unscaled head-major dot products.
+    AttentionScores(usize),
+    /// Weighted values concatenated in head order.
+    AttentionContext(usize),
     /// Reduction axis.
     Softmax(usize),
     /// Final-axis normalization with epsilon.
@@ -66,6 +70,8 @@ impl Operation {
             MatMul => "matmul",
             Relu => "relu",
             Gelu => "gelu",
+            AttentionScores(_) => "attention_scores",
+            AttentionContext(_) => "attention_context",
             Softmax(_) => "softmax",
             LayerNorm(_) => "layer_norm",
         }
@@ -75,7 +81,7 @@ impl Operation {
         match self {
             Input(_) | Constant(_) => 0,
             Relu | Gelu | Softmax(_) => 1,
-            Add | Mul | MatMul => 2,
+            AttentionScores(_) | AttentionContext(_) | Add | Mul | MatMul => 2,
             LayerNorm(_) => 3,
         }
     }
@@ -170,6 +176,8 @@ impl Graph {
                     vec![m, n]
                 }
                 Relu | Gelu => dims(0).to_vec(),
+                AttentionScores(h) => shape::scores(dims(0), dims(1), *h)?.to_vec(),
+                AttentionContext(h) => shape::context(dims(0), dims(1), *h)?.to_vec(),
                 Softmax(axis) => {
                     shape::softmax(dims(0), *axis)?;
                     dims(0).to_vec()
@@ -238,6 +246,14 @@ impl Graph {
     /// Multiply two matrices in increasing inner-index order.
     pub fn matmul(&mut self, a: NodeId, b: NodeId) -> Result<NodeId> {
         self.push(Operation::MatMul, &[a, b], &[])
+    }
+    /// Compute `[heads,sequence,sequence]` logits.
+    pub fn attention_scores(&mut self, q: NodeId, k: NodeId, h: usize) -> Result<NodeId> {
+        self.push(Operation::AttentionScores(h), &[q, k], &[])
+    }
+    /// Compute `[sequence,hidden]` context.
+    pub fn attention_context(&mut self, p: NodeId, v: NodeId, h: usize) -> Result<NodeId> {
+        self.push(Operation::AttentionContext(h), &[p, v], &[])
     }
     /// Apply ReLU, propagating NaNs.
     pub fn relu(&mut self, x: NodeId) -> Result<NodeId> {

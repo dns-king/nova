@@ -34,6 +34,7 @@ impl GraphExecutor {
         n: &Node,
         arg: impl Fn(usize) -> Result<View<'a>, Error>,
         dst: Dest,
+        scratch: &mut [f32],
     ) -> Result<(), Error> {
         use Pattern::*;
         let (a, b) = (arg(0)?, arg(1)?);
@@ -42,6 +43,17 @@ impl GraphExecutor {
             None => kernels::elementwise(a, b, c, d),
         };
         match p {
+            Attention => {
+                let Operation::AttentionContext(h) = n.operation() else {
+                    return Err(Error::Unavailable(n.id()));
+                };
+                let attention = ops::Attention::new([a, b, arg(2)?, arg(3)?, arg(4)?], *h)
+                    .map_err(|e| Error::Execution(n.id(), n.operation().name(), e))?;
+                match &self.parallel {
+                    Some(pool) => pool.attention(attention, dst, scratch),
+                    None => attention.run(dst, scratch),
+                }
+            }
             AddRelu => chain(Chain::Relu, dst),
             AddGelu => chain(Chain::Gelu, dst),
             AddAdd => chain(Chain::Add(arg(2)?), dst),

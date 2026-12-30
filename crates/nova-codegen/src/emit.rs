@@ -107,6 +107,18 @@ impl Program {
             Some(AddGelu) => "elementwise(x0,x1,Chain::Gelu,dst)".into(),
             Some(AddAdd) => "elementwise(x0,x1,Chain::Add(x2),dst)".into(),
             Some(MulAdd) => "elementwise(x0,x1,Chain::ProductPlus(x2),dst)".into(),
+            Some(Attention) => {
+                let Operation::AttentionContext(h) = s.op else {
+                    return Err(Error::Storage);
+                };
+                let id = self.buffers.len().checked_sub(1).ok_or(Error::Storage)?;
+                let a = format!("ops::Attention::new([x0,x1,x2,x3,x4],{h})?");
+                return Ok(if parallel {
+                    format!("pool.attention({a},dst,&mut ws.buffer_{id})?;")
+                } else {
+                    format!("{a}.run(dst,&mut ws.buffer_{id})?;")
+                });
+            }
             Some(AddNorm) => format!("ops::add_norm_into(x0,x1,x2,x3,{},dst)", eps()),
             Some(p) => {
                 let post = match p {
@@ -136,6 +148,12 @@ impl Program {
                 Operation::Mul => "ops::mul_into(x0,x1,dst)".into(),
                 Operation::Relu => "ops::relu_into(x0,dst)".into(),
                 Operation::Gelu => "ops::gelu_into(x0,dst)".into(),
+                Operation::AttentionScores(h) => {
+                    return Ok(format!("ops::attention_scores_into(x0,x1,{h},dst)?;"));
+                }
+                Operation::AttentionContext(h) => {
+                    return Ok(format!("ops::attention_context_into(x0,x1,{h},dst)?;"));
+                }
                 Operation::Softmax(a) => format!("ops::softmax_into(x0,{a},dst)"),
                 Operation::LayerNorm(_) => format!("ops::layer_norm_into(x0,x1,x2,{},dst)", eps()),
                 Operation::MatMul if parallel => {

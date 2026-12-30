@@ -129,10 +129,11 @@ fn cost(graph: &Graph, plan: &ExecutionPlan) -> nova_ir::Result<u128> {
                 }
             }
             op => {
-                let k = if matches!(op, Operation::MatMul) {
-                    graph.node(n.inputs()[0])?.shape()[1]
-                } else {
-                    0
+                let k = match op {
+                    Operation::MatMul => graph.node(n.inputs()[0])?.shape()[1],
+                    Operation::AttentionScores(h) => graph.node(n.inputs()[0])?.shape()[1] / h,
+                    Operation::AttentionContext(_) => n.shape()[0],
+                    _ => 0,
                 };
                 fold::work(n, len, k, usize::MAX).map_err(|_| nova_ir::Error::Overflow)?
             }

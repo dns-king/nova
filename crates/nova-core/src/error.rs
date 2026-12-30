@@ -24,6 +24,8 @@ pub enum Error {
     IncompatibleBroadcast(Vec<usize>, Vec<usize>),
     /// Left columns and right rows.
     InvalidMatMul(usize, usize),
+    /// Hidden width and incompatible head count.
+    InvalidHeads(usize, usize),
     /// Projection requires a register kernel.
     UnsupportedProjection,
     /// Axis and rank.
@@ -48,6 +50,7 @@ impl fmt::Display for Error {
             InvalidReshape(e, a) => write!(f, "cannot reshape {e} elements into {a}"),
             IncompatibleBroadcast(a, b) => write!(f, "cannot broadcast {a:?} with {b:?}"),
             InvalidMatMul(k, r) => write!(f, "left columns {k} differ from right rows {r}"),
+            InvalidHeads(d, h) => write!(f, "cannot split width {d} into {h} heads"),
             UnsupportedProjection => f.write_str("projection requires a register kernel"),
             InvalidAxis(i, n) => write!(f, "axis {i} outside rank {n}"),
             InvalidEpsilon(e) => write!(f, "expected finite positive epsilon, got {e}"),

@@ -140,7 +140,12 @@ impl Generator {
             strategy: m.strategy(),
             inputs: vec![],
             constants: vec![],
-            buffers: m.buffers().iter().map(|b| b.elements).collect(),
+            buffers: m
+                .buffers()
+                .iter()
+                .map(|b| b.elements)
+                .chain((m.statistics().attention > 0).then_some(m.statistics().attention / 4))
+                .collect(),
             values: vec![],
             steps: vec![],
             outputs: s.output_slots().iter().map(|s| s.index()).collect(),

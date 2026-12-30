@@ -67,3 +67,37 @@ pub fn layer_norm(x: &[usize], gamma: &[usize], beta: &[usize], epsilon: f32) ->
     }
     Ok(d)
 }
+
+/// Validate implicit contiguous heads and return [sequence, hidden, head width].
+pub fn heads(x: &[usize], h: usize) -> Result<[usize; 3]> {
+    numel(x)?;
+    let &[s, d] = x else {
+        return Err(Error::InvalidRank("attention matrix", x.len()));
+    };
+    if h == 0 || !d.is_multiple_of(h) {
+        return Err(Error::InvalidHeads(d, h));
+    }
+    Ok([s, d, d / h])
+}
+/// Validate Q and K and infer score extents.
+pub fn scores(q: &[usize], k: &[usize], h: usize) -> Result<[usize; 3]> {
+    let [s, _, _] = heads(q, h)?;
+    if q != k {
+        return Err(Error::ShapeMismatch("keys", q.to_vec(), k.to_vec()));
+    }
+    numel(&[h, s, s])?;
+    Ok([h, s, s])
+}
+/// Validate probability and value tensors and infer concatenated context.
+pub fn context(p: &[usize], v: &[usize], h: usize) -> Result<[usize; 2]> {
+    let [s, d, _] = heads(v, h)?;
+    let expected = scores(v, v, h)?;
+    if p != expected {
+        return Err(Error::ShapeMismatch(
+            "probabilities",
+            expected.to_vec(),
+            p.to_vec(),
+        ));
+    }
+    Ok([s, d])
+}

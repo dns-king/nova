@@ -34,6 +34,8 @@ pub struct Statistics {
     pub peak_tensors: usize,
     /// Conventional 2MKN sum.
     pub matmul_flops: usize,
+    /// Two operations per attention score or context multiply-accumulate.
+    pub attention_flops: usize,
     /// All scheduled opcodes, including input and constant.
     pub histogram: BTreeMap<&'static str, usize>,
 }
@@ -100,6 +102,17 @@ impl ExecutionPlan {
                     }
                     live_bytes -= expires[i].0;
                     live_count -= expires[i].1;
+                    if matches!(
+                        n.op,
+                        Operation::AttentionScores(_) | Operation::AttentionContext(_)
+                    ) {
+                        let x = self.schedule[args[1].index()].shape();
+                        let flops = [2usize, x[0], x[0], x[1]]
+                            .into_iter()
+                            .try_fold(1usize, usize::checked_mul)
+                            .ok_or(Error::Overflow)?;
+                        add(&mut s.attention_flops, flops)?;
+                    }
                     if matches!(n.op, Operation::MatMul) {
                         let k = self.schedule[args[0].index()].shape[1];
                         let flops = [2usize, n.shape[0], n.shape[1], k]

@@ -216,6 +216,9 @@ impl fmt::Display for ExecutionPlan {
             operands(f, &n.inputs)?;
             match &n.op {
                 Operation::Input(name) => write!(f, " {name:?}")?,
+                Operation::AttentionScores(h) | Operation::AttentionContext(h) => {
+                    write!(f, " heads={h}")?
+                }
                 Operation::Softmax(axis) => write!(f, " axis={axis}")?,
                 Operation::LayerNorm(e) => write!(f, " epsilon={e:e}")?,
                 _ => {}

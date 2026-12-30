@@ -25,6 +25,8 @@ pub enum Pattern {
     BiasResidual,
     /// Normalize the sum of equal-shaped arrays.
     AddNorm,
+    /// Strict row-wise scores, scale, key mask, softmax and value product.
+    Attention,
 }
 use Pattern::*;
 /// Explicit allowlist. Empty by default.
@@ -46,7 +48,12 @@ impl Config {
         self.end = Some(id);
         self
     }
-    /// All supported compositions.
+    /// Also enable strict row-wise attention before shorter elementwise chains.
+    pub fn with_attention(mut self) -> Self {
+        self.mask |= 1 << Attention as u16;
+        self
+    }
+    /// All traditional compositions. Attention requires explicit opt-in.
     pub fn all() -> Self {
         Self::only(&[
             AddRelu,
@@ -125,6 +132,7 @@ pub fn discover(plan: &ExecutionPlan, config: Config, epilogues: bool) -> Select
                 continue;
             };
             let pattern = match (long, node(prev).operation(), n.operation()) {
+                (true, O::Softmax(_), O::AttentionContext(_)) => Attention,
                 (true, O::Add, O::Gelu) => BiasGelu,
                 (true, O::Add, O::Relu) => BiasRelu,
                 (true, O::Add, O::Add) => BiasResidual,
@@ -136,7 +144,21 @@ pub fn discover(plan: &ExecutionPlan, config: Config, epilogues: bool) -> Select
                 (false, O::Add, O::LayerNorm(_)) => AddNorm,
                 _ => continue,
             };
-            let chain = if long {
+            let chain = if pattern == Attention {
+                let add = args(prev)[0];
+                if !matches!(node(add).operation(), O::Add) {
+                    continue;
+                }
+                let mul = args(add)[0];
+                if !matches!(node(mul).operation(), O::Mul) {
+                    continue;
+                }
+                let scores = args(mul)[0];
+                if !matches!(node(scores).operation(), O::AttentionScores(_)) {
+                    continue;
+                }
+                vec![scores, mul, add, prev, end]
+            } else if long {
                 let first = args(prev)[0];
                 if !matches!(node(first).operation(), O::MatMul) {
                     continue;
@@ -150,7 +172,13 @@ pub fn discover(plan: &ExecutionPlan, config: Config, epilogues: bool) -> Select
             let matrix = matches!(pattern, Bias | BiasRelu | BiasGelu | BiasResidual);
             let valid = || {
                 let other = |s| node(args(s)[1]).shape();
-                if matrix {
+                if pattern == Attention {
+                    matches!((node(first).operation(),n.operation()),(O::AttentionScores(a),O::AttentionContext(b)) if a==b)
+                        && matches!(node(prev).operation(), O::Softmax(2))
+                        && other(chain[1]).is_empty()
+                        && other(chain[2]) == [shape[1]]
+                        && n.shape() == node(args(first)[0]).shape()
+                } else if matrix {
                     other(chain[1]) == &shape[1..]
                         && (pattern != BiasResidual || other(end) == shape)
                 } else if pattern == AddNorm {

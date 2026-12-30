@@ -390,6 +390,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-transformer"
+version = "0.1.0"
+dependencies = [
+ "nova-codegen",
+ "nova-core",
+ "nova-fusion",
+ "nova-ir",
+ "nova-kernels",
+ "nova-memory",
+ "nova-opt",
+ "nova-parallel",
+ "nova-reference",
+ "nova-runtime",
+ "nova-tune",
+ "serde_json",
+ "stats_alloc",
+]
+
+[[package]]
 name = "nova-tune"
 version = "0.1.0"
 dependencies = [

@@ -217,3 +217,41 @@ impl Context {
         })
     }
 }
+
+impl Context {
+    /// Split independent attention queries over at most one row of scratch per worker.
+    pub fn attention(&self, a: ops::Attention<'_>, out: Dest, scratch: &mut [f32]) -> Result<()> {
+        let [s, d] = a.shape();
+        let workers = self.config.workers.min(s).min(scratch.len() / s);
+        if workers <= 1
+            || s.saturating_mul(s).saturating_mul(d).saturating_mul(2) < self.config.minimum_work
+        {
+            return a.run(out, scratch);
+        }
+        let out = out.into_slice(&[s, d])?;
+        self.pool
+            .install(|| attention_split(a, 0, out, &mut scratch[..workers * s]))
+    }
+}
+fn attention_split(
+    a: ops::Attention<'_>,
+    start: usize,
+    out: &mut [f32],
+    tmp: &mut [f32],
+) -> Result<()> {
+    let [s, d] = a.shape();
+    let n = tmp.len() / s;
+    if n == 1 {
+        return a.rows(start, out, tmp);
+    }
+    let mid = n / 2;
+    let rows = out.len() / d;
+    let cut = rows / n * mid + mid.min(rows % n);
+    let (l, r) = out.split_at_mut(cut * d);
+    let (x, y) = tmp.split_at_mut(mid * s);
+    let (left, right) = rayon_core::join(
+        || attention_split(a, start, l, x),
+        || attention_split(a, start + cut, r, y),
+    );
+    left.and(right)
+}

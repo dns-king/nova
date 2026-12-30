@@ -10,7 +10,7 @@ pub(crate) fn work(
     max_matmul: usize,
 ) -> std::result::Result<usize, Limit> {
     Ok(match n.operation() {
-        MatMul => len
+        AttentionScores(_) | AttentionContext(_) | MatMul => len
             .checked_mul(inner)
             .and_then(|v| v.checked_mul(2))
             .filter(|&v| v <= max_matmul)
@@ -42,6 +42,11 @@ fn charge(n: &Node, args: &[&Tensor], b: Budget, c: &mut Counts) -> std::result:
         .checked_add(size)
         .filter(|&s| s <= b.bytes)
         .ok_or(Limit::Bytes)?;
+    // Keep attention symbolic, even for constant inputs. Prepared-plan estimates
+    // still charge both products at their actual reduction length.
+    if matches!(n.operation(), AttentionScores(_) | AttentionContext(_)) {
+        return Err(Limit::Work);
+    }
     let inner = if matches!(n.operation(), MatMul) {
         args[0].shape()[1]
     } else {
@@ -86,6 +91,8 @@ pub(crate) fn evaluate(
         MatMul => e.matmul(t[0], t[1]),
         Relu => e.relu(t[0]),
         Gelu => e.gelu(t[0]),
+        AttentionScores(h) => nova_reference::ops::attention_scores(t[0], t[1], *h),
+        AttentionContext(h) => nova_reference::ops::attention_context(t[0], t[1], *h),
         Softmax(axis) => e.softmax(t[0], *axis),
         LayerNorm(eps) => e.layer_norm(t[0], t[1], t[2], *eps),
         Input(_) | Constant(_) => return Ok(None),

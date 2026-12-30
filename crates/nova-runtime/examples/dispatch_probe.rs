@@ -9,7 +9,11 @@ fn dispatch(plan: &ExecutionPlan, slots: &mut [usize]) {
         let token = match node.operation() {
             Operation::Input(name) => black_box(name.len()),
             Operation::Constant(t) => black_box(t.numel()),
-            Operation::Add | Operation::Mul | Operation::MatMul => black_box((read(0), read(1))).0,
+            Operation::AttentionScores(_)
+            | Operation::AttentionContext(_)
+            | Operation::Add
+            | Operation::Mul
+            | Operation::MatMul => black_box((read(0), read(1))).0,
             Operation::Relu | Operation::Gelu => black_box(read(0)),
             Operation::Softmax(axis) => black_box((read(0), axis)).0,
             Operation::LayerNorm(e) => black_box((read(0), read(1), read(2), e)).0,

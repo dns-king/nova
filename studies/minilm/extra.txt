@@ -1,0 +1,24 @@
+Hello!
+Hello!
+HELLO, World.
+Hello, world.
+Does a compiler generate machine instructions?
+Will it rain tomorrow?
+An orange rolled under the table.
+The cat slept on the rug.
+A kitten took a nap on the carpet.
+2 + 2 = 4; 3.14159 ≈ π.
+Echo echo echo ECHO
+Wait... what?!
+Café crème and naïve sketches.
+Une forêt près de la mer.
+¿Dónde está la estación?
+今日は晴れです。
+حروف عربية
+Red   green	blue
+Memory 🧠 and space 🚀
+Width × height = area
+The artist’s notes — unfinished.
+Matrices have rows and columns. A product can be computed one block at a time. Keeping small blocks close to the processor can reduce trips to main memory. The benefit depends on the shapes, the order of the loops and the available cache capacity.
+Why are numbers rounded?
+A train arrived late.

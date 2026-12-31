@@ -1,5 +1,13 @@
 # Architecture
 
+## Pretrained execution
+
+The high-level [nova-models](pretrained-inference.md) library and CLI own
+local artifact loading, tokenization and the CPU inference session.
+The transformer builder creates the static graph. The runtime applies
+the selected kernels, fusion and storage plan. Lower-level crates do
+not depend on a tokenizer, model files or an external inference engine.
+
 ## Dependency boundary
 
 `nova-core` owns Tensor, Error and Result. It has no backend or interpreter dependency. `nova-reference` re-exports these types, exposes free functions under ops and wraps each function with a method on ReferenceInterpreter. The unit struct has no configuration, mutable state or operation queue. A call validates its inputs and immediately returns a fresh Tensor or an Error. Chaining calls with Rust's question-mark operator stops on the first structural failure.

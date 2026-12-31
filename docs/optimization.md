@@ -15,7 +15,7 @@ The [execution-only API](plan-selection.md) can share computations across extern
 ## Per-definition decisions
 
 1. With DCE enabled, omit unreachable definitions using the planner's iterative backward reachability. With DCE disabled, replay them without numerical evaluation. Dead source operations were already excluded from runtime dispatch.
-2. For a reachable computation whose remapped operands are all constants, try the budget checks below. Use ReferenceInterpreter for all seven operations, including exact attributes. A folded value is immediately available to consumers.
+2. For a reachable computation whose remapped operands are all constants, try the budget checks below. Use ReferenceInterpreter for the supported numerical operations, including exact attributes. A folded value is immediately available to consumers.
 3. Otherwise, look up the operation name, axis or epsilon bits and ordered canonical operand IDs. Full key equality resolves hash collisions. The static shape follows from these fields. Only the first retained expression is registered. The table is never enumerated to choose definition order. Inputs and separate constants keep their own identities.
 4. If no substitution was made, try [strict identities](numerical-semantics.md), then replay the operation if needed. Downstream keys already reflect upstream simplifications.
 

@@ -3,7 +3,7 @@
 `nova-transformer` builds symbolic inference graphs for one batch of
 contiguous FP32 hidden states. The examples use synthetic parameters.
 The layer stack starts at hidden states and stops at hidden states. It has
-no tokenizer, embedding table, checkpoint loader, pooling or trained model.
+no checkpoint dependency. The [pretrained runtime](pretrained-inference.md) wraps this stack with tokenization, embedding lookup, pooling and normalization.
 
 ## Layout and mathematics
 

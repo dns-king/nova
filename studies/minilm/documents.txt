@@ -1,0 +1,32 @@
+A compiler converts source code into machine instructions.
+The processor cache stores recently used data close to the execution units.
+Attention scores compare each query with the keys in a sequence.
+A database index speeds up searches for matching records.
+An operating system schedules runnable threads on CPU cores.
+Neural networks learn by updating weights from gradients.
+A telescope gathers light from distant stars and galaxies.
+Green plants use sunlight to turn carbon dioxide and water into sugars.
+The moon pulls on Earth's oceans and causes tides.
+A thermometer measures temperature.
+Bees carry pollen between flowers.
+Water freezes into ice when cooled sufficiently.
+Fresh bread needs time for the dough to rise.
+The train departs from the central station every hour.
+A bicycle pump adds air to flat tires.
+A brass key opens the garden gate.
+The violinist tightened a string before the concert.
+The library lends books for two weeks.
+A raincoat keeps clothes dry in a storm.
+The baker mixed apples and cinnamon for the pie.
+Parallel workers divide large matrix products into smaller tiles.
+Static memory planning lets tensors share storage across disjoint lifetimes.
+A tokenizer splits sentences into smaller pieces.
+Cosine similarity compares the direction of two vectors.
+A volcano can release hot ash and molten rock.
+The heart pumps blood through the body.
+Ocean currents transport heat around the planet.
+A prism separates white light into colors.
+Birds build nests to shelter their eggs.
+A carpenter measures boards before cutting them.
+A musician practices scales on the piano.
+Coffee beans are roasted before grinding.

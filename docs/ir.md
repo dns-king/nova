@@ -14,6 +14,8 @@ An ID pairs a graph identity with a dense definition index. A process-local atom
 | matmul | [M,K] and [K,N] give [M,N] |
 | relu, gelu | Preserve shape |
 | softmax | Preserve positive rank and require a zero-based axis below rank |
+| attention_scores | Two [S,D] projections and H heads give [H,S,S], with H dividing D |
+| attention_context | [H,S,S] probabilities and [S,D] values give concatenated [S,D] context |
 | layer_norm | Preserve shape ending in D, require two [D] affine vectors and finite positive epsilon |
 
 The shape module in nova-core shares these checks with eager execution. Inference validates the product and FP32 allocation layout of each result, including broadcast and rectangular matmul outputs. No dummy data buffers or kernel calls are needed. Inputs and intermediate definitions contain metadata only. A constant transfers its existing payload to the graph. See the [numerical specification](mathematical-specification.md) for details.

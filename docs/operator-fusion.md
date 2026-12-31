@@ -1,7 +1,7 @@
 # Operator fusion
 
 A physical schedule changes where values are materialized. The original graph, IDs,
-operations, attributes and compiled plan remain available. Fusion is optional.
+operations, attributes and compiled plan remain available. Fusion is optional. The nine traditional patterns can be combined with [strict row-wise attention](transformer-encoder.md) using `Config::all().with_attention()`.
 For example, given a configured executor, compiled plan and bindings, use
 
 ~~~rust

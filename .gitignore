@@ -1,2 +1,7 @@
 /target/
 __pycache__/
+/models/
+*.safetensors
+tokenizer.json
+pytorch_model*.bin
+*.onnx

@@ -22,7 +22,7 @@ Mean milliseconds on one Intel Core i5-12450H. The suffix gives the NOVA compute
 
 * Four workers reduced combined NOVA latency across all seven lengths. At 32 tokens the paired reduction was 34.86 ms (95% interval 26.31 to 43.41). At 256 the observed ratio of serial to parallel means reached 7.31. This exceeds worker count. Hybrid-core placement, frequency and cache behavior were uncontrolled. The experiment cannot attribute that ratio to thread scaling alone.
 * Against Candle the four-worker NOVA difference at 32 tokens was +2.28 ms (1.35 to 3.22). Intervals included zero at all other lengths, including 256 (+6.19 ms, −0.08 to 12.46). ControlledF32 was faster at 32, 128 and 256, inconclusive elsewhere. NOVA was faster than the Python eager path from eight through 64 tokens, with only a narrow interval margin at 64. PyTorch was faster at 128 and 256. At 256 the difference was +35.80 ms (29.87 to 41.73).
-* In serial execution, changing allocating to static unfused execution reduced the 128-token mean by 19.65 ms (8.74 to 30.56). The other three intervals included zero. Adding traditional fusion alone reduced latency clearly only at 256. Adding row-wise attention to dense fusion saved 36.26 ms at 128 and 370.64 ms at 256. The two shorter comparisons were inconclusive. Attention-only serial execution had a lower observed mean than combined serial execution at all four shared lengths. Combining all patterns does not guarantee the fastest schedule.
+* In serial execution, changing allocating to static unfused execution reduced the 128-token mean by 19.65 ms (8.74 to 30.56). The other three intervals included zero. Adding traditional fusion alone reduced latency clearly only at 256. Adding row-wise attention to dense fusion saved 36.26 ms at 128 and 370.64 ms at 256. The two shorter comparisons were inconclusive. Row-only serial execution had a lower observed mean than combined serial execution at all four shared lengths in this four-call comparison. The [256-token follow-up](#repeated-requests-at-256-tokens) found no clear winner across repeated requests.
 * Generated serial Rust at eight tokens reproduced the compiled six-layer hidden output exactly. One uncached run took 0.45 ms to emit, 246.64 ms to prepare and 16.84 s to compile during other build activity. A separate cache hit took 170.89 ms to prepare and averaged 11.62 ms over eight warm encoder calls after a 13.46 ms first call. This diagnostic excludes text preparation, input loading and pooling. It cannot establish a speedup.
 
 ### Costs before and inside a call
@@ -62,3 +62,52 @@ Five process blocks rotated the nine configurations by two positions each block.
 * [Latency](../studies/minilm/results/latency.csv) uses 20 warm samples per configuration and shape. Median uses the center pair and p90/p95 use nearest ranks 18 and 19. Tail estimates are descriptive. Throughput is the reciprocal of mean service time. [Per-session data](../studies/minilm/results/sessions.csv) retain individual warm samples. [Paired differences](../studies/minilm/results/paired.csv) use the mean of the five within-block differences, A minus B in ms, with a two-sided 95% Student interval using 2.776445 times sample SD divided by √5. Ratio is the quotient of means. These are exploratory, unadjusted intervals with four degrees of freedom. The independent units are processes, not individual calls.
 
 See [reproduction instructions](reproducibility.md) for the smoke, quick and full commands and figure regeneration.
+
+## Repeated requests at 256 tokens
+
+**Combined fusion saved 1.50 MiB of workspace. The latency ranking remained uncertain.** This follow-up used the same pinned MiniLM checkpoint and Intel Core i5-12450H as the multi-length study above. Each fresh process ran one policy at batch one with one NOVA compute worker and saw only the 256-token input.
+
+The [controlled protocol](benchmarking.md#controlled-minilm-run) used 12 balanced blocks of four processes. Each process made 22 calls. After excluding the first inference and one additional warmup, we retained all 960 calls. All 48 processes recorded one plan miss and 21 hits. A separate check found bit-identical 384-coordinate FP32 embeddings across all four policies.
+
+### Latency and workspace
+
+Each latency is the mean text-to-owned-vector time in milliseconds. The column headings refer to retained calls. The primary window was 11–20. Workspace excludes weights, owned outputs and other process memory.
+
+| Policy | 1–4 | 2–4 | 1–20 | 11–20 | Planned bytes | MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| M · `materialized` | 992.69 | 1097.09 | 1288.33 | 1362.74 | 7,864,320 | 7.500 |
+| D · `dense` | 815.17 | 886.96 | 1155.65 | 1242.58 | 10,616,832 | 10.125 |
+| R · `row-only` | 468.44 | 476.14 | 793.68 | 872.82 | 4,719,616 | 4.501 |
+| C · `combined` | 460.13 | 465.92 | 821.30 | 920.07 | 3,146,752 | 3.001 |
+
+Combined alone fit a 4 MiB workspace cap. Both combined and row-only fit 5 MiB. The 1,572,864-byte saving compares combined with row-only. The 70.36% saving in the multi-length study compares combined with dense fusion.
+
+![Mean text-to-vector latency by retained call across 12 blocks. All four policies slow down during the early calls.](minilm-256.svg)
+
+### Paired differences
+
+Positive C−R favors row-only. Negative D−M favors dense fusion over unfused materialized attention. Each cell gives the mean difference in ms and its paired 95% interval. Only C−R over calls 11–20 was the primary endpoint. All other intervals are exploratory.
+
+| Calls | C−R | D−M | Interaction (C−R)−(D−M) |
+|---|---:|---:|---:|
+| 11–20 | 47.25 [−29.31, 123.81] | −120.16 [−141.28, −99.05] | 167.41 [89.84, 244.98] |
+| 1–20 | 27.62 [−12.12, 67.35] | −132.68 [−149.99, −115.36] | 160.29 [110.42, 210.17] |
+| 2–4 | −10.22 [−86.16, 65.72] | −210.13 [−285.18, −135.07] | 199.91 [99.89, 299.93] |
+| 1–4 | −8.31 [−70.57, 53.95] | −177.52 [−241.98, −113.05] | 169.21 [82.15, 256.27] |
+
+Row-only had lower late latency in eight of 12 blocks. The late C−R differences had a sample SD of 120.49 ms. Block 10 contributed the largest difference (+403.02 ms) and passed every validity check. Leaving out one block at a time gave means from +14.91 ms (omitting block 10) to +53.63 ms. All blocks remain in the estimate.
+
+The early and late estimates favored different policies. The direct paired change in C−R from calls 1–4 to calls 11–20 was **+55.56 ms [−51.99, 163.11]**. The data establish neither a ranking reversal nor equivalence. The trace shows substantial drift, so the late window should not be interpreted as a demonstrated steady state.
+
+The interaction measures how much the effect of adding dense fusion changes when attention runs row by row. Dense fusion reduced latency with materialized attention. With row-wise attention, the estimated effect was less favorable and its direction remained uncertain. The positive interaction alone cannot establish opposite effects.
+
+### Comparison with the original run
+
+The [original five paired sessions](../studies/minilm/results/sessions.csv) reached 256 tokens after shorter lengths. The follow-up started at 256 tokens in every process. We calculated the two sets of intervals separately.
+
+| Retained calls | Original C−R in ms [95% interval] | Follow-up C−R in ms [95% interval] |
+|---|---:|---:|
+| 1–4 | 77.65 [62.00, 93.30] | −8.31 [−70.57, 53.95] |
+| 2–4 | −5.67 [−37.07, 25.72] | −10.22 [−86.16, 65.72] |
+
+The original 77.65 ms advantage describes that four-call window. The follow-up did not reproduce a clear advantage. The two protocols cannot isolate a hardware cause for the difference.

@@ -57,6 +57,12 @@ On an Intel Core i5-12450H, four-worker NOVA averaged **13.97 ms at 32 tokens** 
 
 ![Warm batch-one embedding latency by runtime and verified token length](docs/minilm.svg)
 
+### Repeated requests at 256 tokens
+
+In a [separate one-worker study](docs/runtime-comparison.md#repeated-requests-at-256-tokens), combined fusion used **1.50 MiB less planned workspace** than row-only attention (3.001 vs 4.501 MiB). Only combined fit a 4 MiB workspace budget.
+
+Neither strategy showed a consistent latency advantage. Combined averaged 8.31 ms faster on retained calls 1–4. Row-only averaged 47.25 ms faster on calls 11–20, with a paired 95% interval from 29.31 ms slower to 123.81 ms faster.
+
 ## Scope and reproduction
 
 The supported model uses at most 256 tokens including special tokens. Multi-text calls run sequentially. The measurements cover one hybrid Windows CPU. No training, general model importer or hardware-independent performance guarantee is provided.

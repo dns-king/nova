@@ -1,5 +1,7 @@
 # Benchmark protocol
 
+For pretrained sentence embeddings see the [multi-length comparison](runtime-comparison.md) and the [controlled 256-token protocol](#controlled-minilm-run). The original eager benchmarks below use a separate harness.
+
 Use the same locked dependencies, CPU, power settings and build flags for comparisons. Record the Git revision and relevant local edits when available. Close unrelated workloads, keep power supply consistent and record any affinity settings. Windows may migrate the benchmark thread between cores. No affinity, frequency or cache controls are applied by NOVA.
 
 ## PowerShell reproduction
@@ -51,3 +53,34 @@ Each FP32 value contributes four logical bytes. Input sizes include both operand
 ## Graph measurements
 
 Use the [graph protocol](graph-benchmarks.md) for fresh paired comparisons. It has separate Criterion directories, collection targets and a dedicated reporting script. The 43-row report above covers the eager harness alone.
+
+## Controlled MiniLM run
+
+The [256-token results](runtime-comparison.md#repeated-requests-at-256-tokens) use the [archived runtime](https://github.com/dns-king/nova/tree/cb1be382aa3d92db64382f2c8f1fcec4ba0d345e) on Windows 11 with generic stable Rust 1.100.0, the MSVC release target and no native CPU flags. The i5-12450H ran on AC power with the Balanced plan. The launcher could use all 12 logical CPUs. No specific core was selected.
+
+Start from the workspace root with the [offline build and model setup](reproducibility.md#local-model). Generate one UTF-8 line using [passage(256)](../studies/minilm/common.py). The example runs one process for row-only attention.
+
+~~~powershell
+python -c "import sys; sys.path.insert(0, 'studies/minilm'); from common import passage, OUT; (OUT/'passage-256.txt').write_bytes((passage(256)+chr(10)).encode())"
+$inputFile = 'target/minilm/passage-256.txt'
+$nova = '.\target\release\nova.exe'
+& $nova inspect --workers 1
+& $nova tokenize --workers 1 --input-file $inputFile
+& $nova bench --strategy row-only --workers 1 --input-file $inputFile --iterations 21
+~~~
+
+Check the [pinned aggregate](pretrained-inference.md), 256 valid tokens including CLS and SEP, zero padding and no truncation. Before timing, run `embed` once per strategy on the same file with one worker. Compare the 384 finite coordinates after packing as FP32, including signed zeros. The benchmark command emits timings and stage profiles only.
+
+For the complete run, substitute M = `materialized`, D = `dense`, R = `row-only` and C = `combined`. Read left to right, one fresh process per letter and one paired block per four-letter group. Each line balances both launch position and directed neighbors.
+
+~~~text
+MDCR RCDM DRMC CMRD
+CMRD MDCR DRMC RCDM
+RCDM MDCR DRMC CMRD
+~~~
+
+Keep the same binary and input throughout. Check for one plan miss, 21 hits and constant workspace in each process. Keep slow observations. If a process fails validation, preserve the attempt and repeat the entire affected block in the same order.
+
+Exclude `first_ms` and `samples[0]`. Retained call j, numbered 1 through 20, pairs `samples[j]` with `stages[j+1]`. Use total latency from tokenization through the owned vector. Keep encoder timings separate and exclude model loading and process startup.
+
+Average calls 11–20 within each process. Subtract row-only from combined within each block, then average the 12 differences. The two-sided 95% paired t interval is the mean ± 2.200985 × sample SD / √12. Apply the same calculation to calls 1–4, 2–4 and 1–20. For the change over time, subtract each block's early (1–4) difference from its late (11–20) difference before calculating the interval. The original five-block comparison uses 2.776445 × sample SD / √5 and remains separate.
